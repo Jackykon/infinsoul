@@ -1,0 +1,49 @@
+{
+  "name": "@infinsoul/openclaw-channel",
+  "version": "4.0.0-beta",
+  "description": "InfinSoul Channel Plugin for OpenClaw - 将 InfinSoul 手机 App 接入 OpenClaw AI 助手",
+  "type": "module",
+  "main": "./dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./channel-plugin-api": "./dist/channel-plugin-api.js",
+    "./runtime-api": "./dist/runtime-api.js",
+    "./secret-contract-api": "./dist/secret-contract-api.js",
+    "./account-inspect-api": "./dist/account-inspect-api.js",
+    "./configured-state": "./dist/configured-state.js",
+    "./setup-entry": "./dist/setup-entry.js"
+  },
+  "files": [
+    "dist",
+    "openclaw.plugin.json",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc"
+  },
+  "openclaw": {
+    "extensions": ["./index.ts"],
+    "setupEntry": "./setup-entry.ts",
+    "channel": {
+      "id": "infinsoul",
+      "label": "InfinSoul",
+      "selectionLabel": "InfinSoul Mobile App",
+      "blurb": "Connect your InfinSoul mobile app to OpenClaw for real-time AI agent messaging.",
+      "order": 50,
+      "markdownCapable": true,
+      "configuredState": {
+        "specifier": "./configured-state",
+        "exportName": "hasInfinSoulConfiguredState"
+      }
+    }
+  },
+  "dependencies": {
+    "@microsoft/signalr": "^8.0.0"
+  },
+  "peerDependencies": {
+    "openclaw": ">=2026.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0"
+  }
+}

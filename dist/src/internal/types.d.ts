@@ -1,0 +1,125 @@
+/**
+ * InfinSoul Channel Plugin — 内联类型定义
+ * 从 @infinsoul/channel 提取，无外部依赖
+ */
+/** 消息内容类型，与 InfinSoul API 严格对齐 */
+export declare enum ContentType {
+    Text = 0,
+    Markdown = 1,
+    Image = 2,
+    File = 3,
+    Voice = 4
+}
+/** 发送消息的负载 */
+export interface SendPayload {
+    /** 消息内容文本；发送媒体时可为空字符串 */
+    content: string;
+    /** 消息类型 */
+    contentType: ContentType;
+    /** 媒体文件访问地址（Image/File/Voice 时必填） */
+    mediaUrl?: string;
+    /** 媒体文件大小（字节） */
+    mediaBytes?: number;
+    /** 媒体文件 MIME 类型，如 "image/jpeg" */
+    mediaMime?: string;
+}
+/** 发送消息的返回结果 */
+export interface SendResult {
+    /** 服务端分配的消息 ID（GUID） */
+    messageId: string;
+    /** 消息发送时间（ISO 8601） */
+    timestamp: string;
+    /** 发送失败时的错误描述 */
+    error?: string;
+}
+/** 来自 InfinSoul 的入站消息 */
+export interface IncomingPayload {
+    messageId: string;
+    agentId: string;
+    /** 发送者类型：0=用户, 1=Agent */
+    senderType: number;
+    content: string;
+    contentType: ContentType;
+    /** 消息发送时间（ISO 8601） */
+    sentAt: string;
+    mediaUrl?: string;
+    mediaBytes?: number;
+    mediaMime?: string;
+    /** 是否已送达 */
+    isDelivered: boolean;
+    /** 是否已读 */
+    isRead: boolean;
+    /** 是否已撤回（补捡时用于过滤） */
+    isRecalled: boolean;
+    /** 已读时间（ISO 8601） */
+    readAt?: string;
+    /** 最后编辑时间（ISO 8601） */
+    editedAt?: string;
+}
+/** 消息编辑事件负载 */
+export interface EditPayload {
+    messageId: string;
+    /** 所属 Agent ID（Transport 层自动注入） */
+    agentId: string;
+    content: string;
+    contentType: ContentType;
+    /** 编辑时间（ISO 8601） */
+    editedAt: string;
+}
+/** 消息撤回事件负载 */
+export interface RecallPayload {
+    messageId: string;
+    /** 所属 Agent ID（Transport 层自动注入） */
+    agentId: string;
+}
+/** 对话历史查询结果 */
+export interface HistoryResult {
+    /** 按时间倒序排列（最新消息在前） */
+    messages: IncomingPayload[];
+    /** 是否还有更多历史记录 */
+    hasMore: boolean;
+}
+/** 媒体上传结果 */
+export interface MediaUploadResult {
+    /** 媒体文件访问地址 */
+    mediaUrl: string;
+    /** 文件大小（字节） */
+    mediaBytes: number;
+    /** MIME 类型 */
+    mediaMime: string;
+}
+/** 传输层错误 */
+export interface TransportError {
+    /** 错误类别 */
+    type: 'connection' | 'send' | 'upload' | 'unknown';
+    /** 人类可读的错误描述 */
+    message: string;
+    /** REST 模式下的 HTTP 状态码 */
+    statusCode?: number;
+    /** 原始错误对象（用于调试） */
+    originalError?: unknown;
+}
+/** 服务端消息响应结构（camelCase JSON），REST 和 SignalR 传输层共用 */
+export interface MessageResponse {
+    id: string;
+    agentId: string;
+    senderType: number;
+    content: string;
+    sentAt: string;
+    isDelivered: boolean;
+    isRead: boolean;
+    readAt: string | null;
+    contentType: number;
+    isRecalled: boolean;
+    editedAt: string | null;
+    mediaUrl: string | null;
+    mediaBytes: number | null;
+    mediaMime: string | null;
+}
+/** 服务端历史消息分页响应 */
+export interface MessagesPageResponse {
+    messages: MessageResponse[];
+    hasMore: boolean;
+}
+/** 根据文件扩展名推断 MIME type */
+export declare function inferMimeType(fileName: string): string;

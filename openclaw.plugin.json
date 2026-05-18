@@ -1,0 +1,73 @@
+{
+  "id": "infinsoul",
+  "kind": "channel",
+  "activation": {
+    "onStartup": true
+  },
+  "channels": ["infinsoul"],
+  "channelEnvVars": {
+    "infinsoul": [
+      "INFINSOUL_SERVER_URL",
+      "INFINSOUL_AGENT_ID",
+      "INFINSOUL_API_KEY"
+    ]
+  },
+  "channelConfigs": {
+    "infinsoul": {
+      "schema": {
+        "type": "object",
+        "required": ["serverUrl", "agentId", "apiKey"],
+        "properties": {
+          "serverUrl": {
+            "type": "string",
+            "description": "InfinSoul server URL, e.g. https://192.168.1.118:5001"
+          },
+          "agentId": {
+            "type": "string",
+            "description": "InfinSoul Agent ID (UUID)"
+          },
+          "apiKey": {
+            "type": "string",
+            "description": "InfinSoul API Key (format: clk_ + 48 hex chars)"
+          },
+          "rejectUnauthorized": {
+            "type": "boolean",
+            "description": "Whether to verify TLS certificate. Set false for self-signed certs."
+          },
+          "autoMarkRead": {
+            "type": "boolean",
+            "description": "Automatically mark messages as read after processing."
+          },
+          "logLevel": {
+            "type": "string",
+            "enum": ["debug", "info", "warn", "error"],
+            "description": "Log verbosity level."
+          },
+          "crossSessionMirror": {
+            "type": "boolean",
+            "description": "Enable cross-channel session mirror. When true, messages are synced across channel sessions.",
+            "default": true
+          },
+          "mirrorMessagePrefix": {
+            "type": "string",
+            "description": "Prefix prepended to mirrored messages to indicate their source channel.",
+            "default": "[InfinSoul]"
+          }
+        }
+      },
+      "uiHints": {
+        "serverUrl": { "label": "Server URL", "placeholder": "https://your-server:5001" },
+        "agentId": { "label": "Agent ID", "placeholder": "UUID" },
+        "apiKey": { "label": "API Key", "sensitive": true },
+        "rejectUnauthorized": { "label": "Verify TLS Certificate" },
+        "crossSessionMirror": { "label": "Cross-Session Mirror" },
+        "mirrorMessagePrefix": { "label": "Mirror Message Prefix" }
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}
