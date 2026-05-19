@@ -8,18 +8,9 @@ import { createChatChannelPlugin, createChannelPluginBase, buildChannelOutboundS
 import { InfinSoulChannelProvider } from "./internal/provider.js";
 import { pairingWithRetry } from "./internal/pairing.js";
 import { getInfinSoulRuntime } from "./runtime.js";
-import { mirrorToMainSession } from "./internal/mirror-session.js";
 const DEFAULT_SERVER_URL = "http://192.168.1.100";
 // ==================== 运行时 Provider 存储 ====================
 let provider = null;
-/**
- * 模块级 channelRuntime 引用，由 startAccount 写入、abortSignal 后清理。
- *
- * 用途：outbound（如 message tool）链路下发消息时，需要 mirrorToMainSession
- * 解析 sessions.json 路径，因此必须在出站时拿到 channelRuntime。
- * 注：runtime.ts 的入站 dispatch 会自带 channelRuntime 参数，不依赖这里。
- */
-let channelRuntimeRef = null;
 export function getProvider() {
     return provider;
 }
@@ -61,8 +52,6 @@ async function resolveAccount(cfg, accountId) {
             rejectUnauthorized,
             autoMarkRead: section.autoMarkRead ?? true,
             logLevel: section.logLevel ?? "info",
-            crossSessionMirror: section.crossSessionMirror ?? true,
-            mirrorMessagePrefix: section.mirrorMessagePrefix ?? "[InfinSoul]",
         };
     }
     // 情况2：缺少 agentId 或 apiKey，但 serverUrl 已配置 → 进入配对模式
@@ -82,8 +71,6 @@ async function resolveAccount(cfg, accountId) {
             rejectUnauthorized,
             autoMarkRead: section.autoMarkRead ?? true,
             logLevel: section.logLevel ?? "info",
-            crossSessionMirror: section.crossSessionMirror ?? true,
-            mirrorMessagePrefix: section.mirrorMessagePrefix ?? "[InfinSoul]",
         };
     }
     // 情况3：连 serverUrl 都没有 → 使用默认地址，进入配对模式
@@ -102,8 +89,6 @@ async function resolveAccount(cfg, accountId) {
         rejectUnauthorized: rejectUnauthorizedDefault,
         autoMarkRead: true,
         logLevel: "info",
-        crossSessionMirror: true,
-        mirrorMessagePrefix: "[InfinSoul]",
     };
 }
 function inspectAccount(cfg, accountId) {
@@ -175,8 +160,6 @@ export const infinsoulPlugin = createChatChannelPlugin({
                     rejectUnauthorized: section?.rejectUnauthorized ?? true,
                     autoMarkRead: section?.autoMarkRead ?? true,
                     logLevel: section?.logLevel ?? "info",
-                    crossSessionMirror: section?.crossSessionMirror ?? true,
-                    mirrorMessagePrefix: section?.mirrorMessagePrefix ?? "[InfinSoul]",
                 };
             },
             inspectAccount,
@@ -194,8 +177,6 @@ export const infinsoulPlugin = createChatChannelPlugin({
             startAccount: async (ctx) => {
                 const account = await resolveAccount(ctx.cfg);
                 const accountId = account.accountId ?? "default";
-                // 保存 channelRuntime 引用，供 outbound（message tool）路径镜像 main session 使用
-                channelRuntimeRef = ctx.channelRuntime ?? null;
                 // 诊断日志：输出 ctx 中所有可用的属性名
                 ctx.log?.info(`InfinSoul startAccount ctx keys: ${Object.keys(ctx).join(', ')}`);
                 if (ctx.channelRuntime) {
@@ -302,7 +283,6 @@ export const infinsoulPlugin = createChatChannelPlugin({
                 });
                 // abortSignal 触发后清理
                 await stopProvider();
-                channelRuntimeRef = null;
                 // 通知 gateway：账号已停止
                 if (typeof ctx.setStatus === 'function') {
                     ctx.setStatus({ accountId, running: false, connected: false });
@@ -374,14 +354,6 @@ export const infinsoulPlugin = createChatChannelPlugin({
                 if (result.error) {
                     throw new Error(`infinsoul: sendText failed — ${result.error}`);
                 }
-                // 跨渠道镜像：message tool / outbound 路径也需要回写 main session JSONL，
-                // 否则 Web UI 看不到由 agent 主动推送的消息（仅 App 端可见）。
-                await mirrorOutboundReply(ctx, {
-                    text: ctx.text ?? '',
-                    mediaUrl: undefined,
-                    messageId: result.messageId ?? `outbound-text-${Date.now()}`,
-                    kind: 'text',
-                });
                 return { messageId: result.messageId };
             },
             sendMedia: async (ctx) => {
@@ -417,49 +389,9 @@ export const infinsoulPlugin = createChatChannelPlugin({
                 if (result.error) {
                     throw new Error(`infinsoul: sendMedia failed — ${result.error}`);
                 }
-                // 跨渠道镜像：message tool / outbound 路径也需要回写 main session JSONL
-                await mirrorOutboundReply(ctx, {
-                    text: typeof ctx.text === 'string' ? ctx.text : '',
-                    mediaUrl: ctx.mediaUrl,
-                    messageId: result.messageId ?? `outbound-media-${Date.now()}`,
-                    kind: 'media',
-                });
                 return { messageId: result.messageId };
             },
         },
     },
 });
-// ==================== Outbound 镜像辅助函数 ====================
-/**
- * 将 outbound（message tool）路径的 agent 回复镜像到 OpenClaw main session。
- *
- * 设计原则：
- * - 静默失败：mirrorToMainSession 内部已 try-catch，外层再加 .catch 保险
- * - 受 channels.infinsoul.crossSessionMirror 配置控制（默认 true）
- * - 仅写 assistant 角色（outbound 路径没有用户原始消息要镜像）
- */
-async function mirrorOutboundReply(ctx, payload) {
-    if (!channelRuntimeRef)
-        return;
-    const section = ctx.cfg?.channels?.["infinsoul"];
-    const crossSessionMirror = section?.crossSessionMirror ?? true;
-    if (!crossSessionMirror)
-        return;
-    // 无文本也无媒体则没什么可镜像的
-    if (!payload.text && !payload.mediaUrl)
-        return;
-    try {
-        await mirrorToMainSession({
-            role: 'assistant',
-            messageId: payload.messageId,
-            text: payload.text,
-            mediaUrl: payload.mediaUrl,
-            timestamp: Date.now(),
-            channelRuntime: channelRuntimeRef,
-        });
-    }
-    catch {
-        // mirrorToMainSession 自身已有完整 try-catch + warn 日志，这里再保一层
-    }
-}
 //# sourceMappingURL=channel.js.map

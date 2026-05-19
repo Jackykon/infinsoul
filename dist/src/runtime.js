@@ -11,7 +11,6 @@ import { createPluginRuntimeStore } from "openclaw/plugin-sdk/runtime-store";
 import { getProvider } from "./channel.js";
 import { ContentType } from "./internal/types.js";
 import { notifyAgentStatus } from "./status-notify.js";
-import { mirrorToMainSession } from './internal/mirror-session.js';
 /**
  * 更准确的 Markdown 检测函数。
  *
@@ -22,23 +21,6 @@ function looksLikeMarkdown(text) {
     // 检测常见 Markdown 模式：加粗、标题、代码块、链接、列表、管道表格分隔行等
     // 管道表格签名：形如 `|---|:---:|---:|` 的分隔行（冒号可选、前后可有空格与外侧管道）
     return /(\*\*.+?\*\*|__.+?__|#{1,6}\s|```[\s\S]*?```|\[.+?\]\(.+?\)|^\s*[-*+]\s|\n\s*\d+\.\s|\n[ \t]*\|?[ \t]*:?-+:?[ \t]*\|[ \t]*:?-+:?)/m.test(text);
-}
-/** 从 deliver payload 中提取 Agent 回复文本 */
-function extractAgentReplyText(payload) {
-    const p = payload;
-    // 优先提取文本字段
-    const text = p.text ?? p.body;
-    if (text)
-        return text;
-    // 如果是纯媒体回复，提取 caption
-    if (p.media?.length && p.media[0].caption)
-        return p.media[0].caption;
-    return undefined;
-}
-/** 从 deliver payload 中提取 Agent 回复的媒体URL */
-function extractAgentMediaUrl(payload) {
-    const p = payload;
-    return p.mediaUrl ?? p.mediaUrls?.[0];
 }
 const CHANNEL_ID = "infinsoul";
 /** 模块级去重缓存（作为网关投递层面的最后防线） */
@@ -182,27 +164,6 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
                         return;
                     }
                     const reply = payload;
-                    // === 跨渠道会话同步：镜像用户原始消息到 main session ===
-                    if (account.crossSessionMirror !== false) {
-                        try {
-                            await mirrorToMainSession({
-                                role: 'user',
-                                messageId: msg.messageId,
-                                text: bodyText,
-                                mediaUrl: msg.mediaUrl,
-                                mediaMime: msg.mediaMime,
-                                timestamp: msg.sentAt,
-                                channelRuntime,
-                                sessionKey,
-                                peerId: msg.agentId,
-                                logger,
-                                prefix: account.mirrorMessagePrefix,
-                            });
-                        }
-                        catch (mirrorErr) {
-                            logger?.warn?.(`[InfinSoul:Mirror] User mirror outer catch: ${mirrorErr instanceof Error ? mirrorErr.message : String(mirrorErr)}`);
-                        }
-                    }
                     // 处理内嵌媒体消息（Uint8Array 形式）
                     if (reply.media?.length) {
                         const mediaData = reply.media[0];
@@ -219,27 +180,6 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
                         }, logger).catch((e) => {
                             logger?.warn?.(`Agent status notify outer catch: ${e instanceof Error ? e.message : String(e)}`);
                         });
-                        // === 跨渠道会话同步：镜像 Agent 回复（媒体内嵌） ===
-                        if (account.crossSessionMirror !== false) {
-                            try {
-                                const agentReplyText = extractAgentReplyText(payload);
-                                if (agentReplyText) {
-                                    await mirrorToMainSession({
-                                        role: 'assistant',
-                                        messageId: `reply-${msg.messageId}`,
-                                        text: agentReplyText,
-                                        mediaUrl: extractAgentMediaUrl(payload),
-                                        timestamp: Date.now(),
-                                        channelRuntime,
-                                        sessionKey,
-                                        logger,
-                                    });
-                                }
-                            }
-                            catch (mirrorErr) {
-                                logger?.warn?.(`[InfinSoul:Mirror] Agent mirror outer catch: ${mirrorErr instanceof Error ? mirrorErr.message : String(mirrorErr)}`);
-                            }
-                        }
                         return;
                     }
                     // 处理 URL 形式的媒体（mediaUrl / mediaUrls 字段）
@@ -328,27 +268,6 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
                         }, logger).catch((e) => {
                             logger?.warn?.(`Agent status notify outer catch: ${e instanceof Error ? e.message : String(e)}`);
                         });
-                        // === 跨渠道会话同步：镜像 Agent 回复（媒体 URL） ===
-                        if (account.crossSessionMirror !== false) {
-                            try {
-                                const agentReplyText = extractAgentReplyText(payload);
-                                if (agentReplyText) {
-                                    await mirrorToMainSession({
-                                        role: 'assistant',
-                                        messageId: `reply-${msg.messageId}`,
-                                        text: agentReplyText,
-                                        mediaUrl: extractAgentMediaUrl(payload),
-                                        timestamp: Date.now(),
-                                        channelRuntime,
-                                        sessionKey,
-                                        logger,
-                                    });
-                                }
-                            }
-                            catch (mirrorErr) {
-                                logger?.warn?.(`[InfinSoul:Mirror] Agent mirror outer catch: ${mirrorErr instanceof Error ? mirrorErr.message : String(mirrorErr)}`);
-                            }
-                        }
                         return;
                     }
                     const text = reply.text ?? reply.body;
@@ -374,27 +293,6 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
                     }, logger).catch((e) => {
                         logger?.warn?.(`Agent status notify outer catch: ${e instanceof Error ? e.message : String(e)}`);
                     });
-                    // === 跨渠道会话同步：镜像 Agent 回复（纯文本） ===
-                    if (account.crossSessionMirror !== false) {
-                        try {
-                            const agentReplyText = extractAgentReplyText(payload);
-                            if (agentReplyText) {
-                                await mirrorToMainSession({
-                                    role: 'assistant',
-                                    messageId: `reply-${msg.messageId}`,
-                                    text: agentReplyText,
-                                    mediaUrl: extractAgentMediaUrl(payload),
-                                    timestamp: Date.now(),
-                                    channelRuntime,
-                                    sessionKey,
-                                    logger,
-                                });
-                            }
-                        }
-                        catch (mirrorErr) {
-                            logger?.warn?.(`[InfinSoul:Mirror] Agent mirror outer catch: ${mirrorErr instanceof Error ? mirrorErr.message : String(mirrorErr)}`);
-                        }
-                    }
                 },
                 onError: (err, info) => {
                     logger?.error(`InfinSoul delivery 错误 (${info.kind}): ${err instanceof Error ? err.message : String(err)}`);

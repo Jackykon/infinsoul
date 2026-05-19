@@ -15,8 +15,6 @@ export type InfinSoulResolvedAccount = {
     rejectUnauthorized: boolean;
     autoMarkRead: boolean;
     logLevel: string;
-    crossSessionMirror: boolean;
-    mirrorMessagePrefix: string;
 };
 export declare function getProvider(): InfinSoulChannelProvider | null;
 export declare function startProvider(account: InfinSoulResolvedAccount, callbacks: {
