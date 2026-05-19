@@ -4,7 +4,7 @@
 channels:
   infinsoul:
     # ---- 基础连接配置 ----
-    serverUrl: "http://192.168.1.100"        # InfinSoul 服务器地址
+    serverUrl: "https://dev.infinsoul.com"        # InfinSoul 服务器地址
     agentId: ""                              # 代理 ID（UUID），留空则进入配对模式
     apiKey: ""                               # API 密钥（格式: clk_ + 48位十六进制字符）
     rejectUnauthorized: false                # 是否验证 TLS 证书（自签名证书设为 false）

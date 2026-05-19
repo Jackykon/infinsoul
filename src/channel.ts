@@ -21,7 +21,7 @@ import type {
   ContentType,
 } from "./internal/types.js";
 
-const DEFAULT_SERVER_URL = "http://192.168.1.100";
+const DEFAULT_SERVER_URL = "https://dev.infinsoul.com";
 
 // ==================== 类型定义 ====================
 
