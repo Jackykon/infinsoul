@@ -76,11 +76,14 @@ InfinSoul AI Agent 的 OpenClaw Channel Plugin 适配器。通过本插件，可
 
 ```json
 {
+  "session": {
+    "dmScope": "main"
+  },
   "channels": {
     "infinsoul": {
-      "serverUrl": "https://192.168.1.118:5001",
-      "agentId": "58f6e55d-2b35-46cd-98f3-1adfb5b24a53",
-      "apiKey": "clk_177dd523b7332cda56b06c23a7fd784823b934d8d6c04c48",
+      "serverUrl": "https://dev.infinsoul.com",
+      "agentId": "your-agent-id",
+      "apiKey": "your-api-key",
       "rejectUnauthorized": false,
       "autoMarkRead": true,
       "logLevel": "info"
@@ -88,6 +91,10 @@ InfinSoul AI Agent 的 OpenClaw Channel Plugin 适配器。通过本插件，可
   }
 }
 ```
+
+> ⚠️ **重要**：`session.dmScope` 必须设为 `"main"`，否则 InfinSoul 消息不会进入 main session，
+> Web UI 上将看不到 App 的对话。OpenClaw 新手向导（`openclaw onboard`）可能将此值设为
+> `"per-channel-peer"`，安装插件后请检查确认。
 
 ## 配置项说明
 

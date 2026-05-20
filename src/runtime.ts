@@ -57,6 +57,9 @@ const CHANNEL_ID = "infinsoul";
 
 /** 模块级去重缓存（作为网关投递层面的最后防线） */
 const deliveredMessageIds = new Set<string>();
+
+/** dmScope 告警标志（仅告警一次，避免每条消息重复输出） */
+let dmScopeWarned = false;
 const MAX_RUNTIME_DEDUP_SIZE = 5000;
 
 function trackDeliveredMessageId(messageId: string): void {
@@ -99,6 +102,19 @@ export async function handleInboundMessage(
 ): Promise<void> {
   if (msg.senderType !== 0) return;
   if (msg.isRecalled) return;
+
+  // dmScope 配置检查（仅告警一次）
+  if (!dmScopeWarned) {
+    const dmScope = cfg.session?.dmScope;
+    if (dmScope && dmScope !== "main") {
+      logger?.warn(
+        `[InfinSoul] session.dmScope 当前为 "${dmScope}"（非 "main"）。` +
+        `InfinSoul 消息将不会进入 main session，Web UI 将看不到 App 的对话。` +
+        `建议在 openclaw.json 中设置 session.dmScope = "main"。`
+      );
+    }
+    dmScopeWarned = true;
+  }
 
   // 消息年龄检查
   const messageTimestamp = msg.sentAt ? new Date(msg.sentAt).getTime() : Date.now();

@@ -10,7 +10,3 @@ channels:
     rejectUnauthorized: false                # 是否验证 TLS 证书（自签名证书设为 false）
     autoMarkRead: true                       # 处理消息后自动标记已读
     logLevel: "info"                         # 日志级别：debug | info | warn | error
-
-    # ---- 跨渠道会话同步配置 ----
-    crossSessionMirror: true                 # 是否开启跨渠道会话同步（默认 true）
-    mirrorMessagePrefix: "[InfinSoul]"       # 镜像消息前缀（可选，用于标记镜像消息来源）
