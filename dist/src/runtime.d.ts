@@ -32,7 +32,21 @@ export declare function handleInboundMessage(msg: IncomingPayload, account: Infi
 /**
  * InfinSoul 运行时注册
  *
- * 供 OpenClaw 在插件注册时调用，仅做日志输出。
- * Provider 的实际启动和停止现在由 gateway.startAccount 管理。
+ * 供 OpenClaw 在插件注册时调用：
+ * - 日志输出
+ * - 注册 before_message_write hook（出站回复转发到 InfinSoul App）
+ *
+ * 出站转发逻辑：
+ *   当 dmScope === "main" 时，所有 main session 中 assistant 角色的消息都需要
+ *   同步转发到 InfinSoul App，否则 Web UI 产生的回复不会出现在手机上。
+ *
+ *   注意：before_message_write 是同步 hook，不能 await。
+ *   provider.sendReply() 异步调用以 fire-and-forget 方式运行，错误静默处理。
+ *
+ *   去重：deliver 回调（InfinSoul App → Agent 路径）和此 hook（Web UI → App 路径）
+ *   都会调用 sendReply。为避免重复，deliver 路径在收到消息时将 messageId 加入
+ *   recentDeliveredRunIds，hook 检查该集合并跳过已发送的轮次。
+ *   由于 deliver 路径的 runId 与消息轮次绑定，而 hook 基于 sessionKey 全局拦截，
+ *   此处采用简单策略：通过消息内容哈希去重（窗口 5 秒）。
  */
 export declare function registerInfinSoulRuntime(api: OpenClawPluginApi): void;

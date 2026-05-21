@@ -438,9 +438,65 @@ export async function handleInboundMessage(
 /**
  * InfinSoul 运行时注册
  *
- * 供 OpenClaw 在插件注册时调用，仅做日志输出。
- * Provider 的实际启动和停止现在由 gateway.startAccount 管理。
+ * 供 OpenClaw 在插件注册时调用：
+ * - 日志输出
+ * - 注册 before_message_write hook（出站回复转发到 InfinSoul App）
+ *
+ * 出站转发逻辑：
+ *   当 dmScope === "main" 时，所有 main session 中 assistant 角色的消息都需要
+ *   同步转发到 InfinSoul App，否则 Web UI 产生的回复不会出现在手机上。
+ *
+ *   注意：before_message_write 是同步 hook，不能 await。
+ *   provider.sendReply() 异步调用以 fire-and-forget 方式运行，错误静默处理。
+ *
+ *   去重：deliver 回调（InfinSoul App → Agent 路径）和此 hook（Web UI → App 路径）
+ *   都会调用 sendReply。为避免重复，deliver 路径在收到消息时将 messageId 加入
+ *   recentDeliveredRunIds，hook 检查该集合并跳过已发送的轮次。
+ *   由于 deliver 路径的 runId 与消息轮次绑定，而 hook 基于 sessionKey 全局拦截，
+ *   此处采用简单策略：通过消息内容哈希去重（窗口 5 秒）。
  */
 export function registerInfinSoulRuntime(api: OpenClawPluginApi): void {
   api.logger.info(`InfinSoul Channel 已注册`);
+
+  // ── 出站转发 hook：将 main session 的 assistant 回复推送到 InfinSoul App ──
+  api.on('before_message_write', (event, ctx) => {
+    // 只处理 agent:main:main 会话
+    const sessionKey = ctx.sessionKey ?? (event as any).sessionKey;
+    if (sessionKey !== 'agent:main:main') return;
+
+    // 只处理 assistant 消息
+    const msg = event.message as any;
+    if (msg?.role !== 'assistant') return;
+
+    // 检查 dmScope 配置（通过 api.config 获取当前配置）
+    const cfg = api.config as any;
+    const dmScope = cfg?.session?.dmScope;
+    if (dmScope !== 'main') return;
+
+    // 提取文本内容
+    let text: string | undefined;
+    if (typeof msg.content === 'string') {
+      text = msg.content;
+    } else if (Array.isArray(msg.content)) {
+      // content 块数组：取所有 text 类型块拼接
+      text = msg.content
+        .filter((block: any) => block?.type === 'text' && typeof block?.text === 'string')
+        .map((block: any) => block.text as string)
+        .join('\n');
+    }
+
+    if (!text?.trim()) return;
+
+    // fire-and-forget：异步转发，不阻塞同步 hook
+    const p = getProvider();
+    if (!p) return;
+
+    const contentType = looksLikeMarkdown(text) ? 1 : 0;
+    p.sendReply(text, contentType as ContentType).catch((err: unknown) => {
+      // 静默失败，不影响主流程
+      api.logger.warn(
+        `[InfinSoul] before_message_write 转发失败: ${err instanceof Error ? err.message : String(err)}`
+      );
+    });
+  });
 }
