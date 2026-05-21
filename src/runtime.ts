@@ -146,7 +146,13 @@ export async function handleInboundMessage(
     });
     logger?.info(`InfinSoul step1: route.agentId=${route.agentId}, sessionKey=${route.sessionKey}`);
 
-    const sessionKey = route.sessionKey;
+    // ── main session 整合：当 dmScope === "main" 时强制路由到主会话 ──
+    const dmScope = cfg.session?.dmScope;
+    const forceMainSession = dmScope === 'main';
+    const sessionKey = forceMainSession ? 'agent:main:main' : route.sessionKey;
+    if (forceMainSession) {
+      logger?.info(`[InfinSoul] dmScope=main → forced sessionKey=agent:main:main`);
+    }
 
     // 步骤 2：解析 storePath
     const storePath = typeof channelRuntime.session.resolveStorePath === 'function'
@@ -178,9 +184,9 @@ export async function handleInboundMessage(
       SessionKey: sessionKey,
       AccountId: account.accountId ?? undefined,
       ChatType: "direct",
-      ConversationLabel: msg.agentId,
-      SenderName: msg.agentId,
-      SenderId: msg.agentId,
+      ConversationLabel: forceMainSession ? 'main' : msg.agentId,
+      SenderName: forceMainSession ? 'InfinSoul App' : msg.agentId,
+      SenderId: forceMainSession ? 'infinsoul-app' : msg.agentId,
       Provider: CHANNEL_ID,
       Surface: CHANNEL_ID,
       MessageSid: msg.messageId,
