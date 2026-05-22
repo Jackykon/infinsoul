@@ -254,6 +254,14 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
                     // 处理内嵌媒体消息（Uint8Array 形式）
                     if (reply.media?.length) {
                         const mediaData = reply.media[0];
+                        const caption = mediaData.caption;
+                        // P8 双向去重：先检查 hook 是否已发送
+                        if (caption && wasRecentlyDelivered(caption)) {
+                            logger?.info(`deliver 内嵌媒体跳过重复（hook 已发送）`);
+                            return;
+                        }
+                        if (caption)
+                            markDelivered(caption);
                         const result = await p.sendMedia(mediaData.file, mediaData.fileName, mediaData.contentType, mediaData.caption);
                         if (result.error) {
                             logger?.error(`InfinSoul 媒体消息发送失败: ${result.error}`);
@@ -275,6 +283,13 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
                     if (mediaUrl) {
                         logger?.info(`InfinSoul deliver: detected mediaUrl=${mediaUrl}`);
                         const text = reply.text ?? reply.body;
+                        // P8 双向去重：先检查 hook 是否已发送
+                        if (text && wasRecentlyDelivered(text)) {
+                            logger?.info(`deliver URL媒体跳过重复（hook 已发送）`);
+                            return;
+                        }
+                        if (text)
+                            markDelivered(text);
                         try {
                             let fileData;
                             let fileName;
@@ -340,6 +355,12 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
                             const fallbackText = text
                                 ? `${text}\n[媒体文件](${mediaUrl})`
                                 : `[媒体文件](${mediaUrl})`;
+                            // P8 双向去重：fallback 文本也需检查
+                            if (wasRecentlyDelivered(fallbackText)) {
+                                logger?.info(`deliver fallback跳过重复（hook 已发送）`);
+                                return;
+                            }
+                            markDelivered(fallbackText);
                             logger?.info(`InfinSoul deliver: falling back to text with URL (${fallbackText.length} chars)`);
                             const fbResult = await p.sendReply(fallbackText, ContentType.Markdown);
                             if (fbResult.error) {
@@ -362,6 +383,13 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
                         logger?.warn(`InfinSoul deliver: no text in payload`);
                         return;
                     }
+                    // P8 双向去重：先检查 hook 是否已发送
+                    if (wasRecentlyDelivered(text)) {
+                        logger?.info(`deliver 文本跳过重复（hook 已发送）`);
+                        return;
+                    }
+                    // 先标记再发送，防止 await 期间 hook 抢先发出
+                    markDelivered(text);
                     const contentType = looksLikeMarkdown(text) ? 1 : 0;
                     logger?.info(`InfinSoul deliver: sending reply (${text.length} chars, contentType=${contentType})`);
                     const result = await p.sendReply(text, contentType);
@@ -370,8 +398,6 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
                     }
                     else {
                         logger?.info(`InfinSoul deliver: reply sent OK, msgId=${result.messageId}`);
-                        // P8 去重：记录已发送内容，防止 before_message_write hook 再次转发
-                        markDelivered(text);
                     }
                     // 发送 "处理完成" 通知（静默失败，不阻塞消息流）
                     notifyAgentStatus(account.serverUrl, account.apiKey, account.agentId, {
@@ -463,11 +489,13 @@ export function registerInfinSoulRuntime(api) {
         }
         if (!text?.trim())
             return;
-        // P8 去重：deliver 路径已发送过此内容，hook 跳过，避免 App 收到重复消息
+        // P8 双向去重：先检查 deliver 是否已发送
         if (wasRecentlyDelivered(text)) {
             api.logger.info(`[InfinSoul] before_message_write 跳过重复内容（deliver 路径已发送）`);
             return;
         }
+        // 自标记：防止 deliver 路径在 await 期间重复发送
+        markDelivered(text);
         // fire-and-forget：异步转发，不阻塞同步 hook
         const p = getProvider();
         if (!p)
