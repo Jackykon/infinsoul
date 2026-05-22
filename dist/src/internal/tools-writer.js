@@ -1,9 +1,9 @@
 /**
  * InfinSoul Channel Plugin — TOOLS.md 自动写入模块
  *
- * 在插件首次连接成功时，将 InfinSoul 上传能力说明追加到
+ * 在插件首次连接成功时，将 InfinSoul 媒体发送说明追加到
  * ~/.openclaw/workspace/TOOLS.md，使 AI Agent 即使未通过 install.sh
- * 安装也能获知文件上传 API 的使用方法。
+ * 安装也能获知文件发送机制的使用方法。
  *
  * 幂等保证：以 `## InfinSoul Channel Plugin` 为标识，
  * 若 TOOLS.md 中已包含该标题则跳过写入。
@@ -15,9 +15,9 @@ import { homedir } from 'node:os';
 /** TOOLS.md 中 InfinSoul 段落的标识标题，也用于幂等检查 */
 const INFINSOUL_TOOLS_HEADER = '## InfinSoul Channel Plugin';
 /**
- * 将 InfinSoul 上传能力说明写入 TOOLS.md（若尚未写入）。
+ * 将 InfinSoul 媒体发送说明写入 TOOLS.md（若尚未写入）。
  *
- * @param serverUrl 实际的服务器地址，用于替换模板中的占位符
+ * @param serverUrl 实际的服务器地址，用于填充模板中的 Server URL
  * @param logger    可选的日志接口，与 Provider 的 log 方法兼容
  */
 export async function ensureToolsMd(serverUrl, logger) {
@@ -38,7 +38,7 @@ export async function ensureToolsMd(serverUrl, logger) {
         }
         // 3. 确保目录存在
         await mkdir(dirname(toolsPath), { recursive: true });
-        // 4. 构造段落内容（与 install.sh 模板一致，占位符替换为实际 serverUrl）
+        // 4. 构造段落内容（与 install.sh 模板一致，变量 serverUrl 填入实际地址）
         const section = buildToolsSection(serverUrl);
         // 5. 追加写入
         await appendFile(toolsPath, section, 'utf8');
@@ -52,62 +52,43 @@ export async function ensureToolsMd(serverUrl, logger) {
 /**
  * 构建 InfinSoul 工具说明段落。
  *
- * 模板内容与 install.sh 中 TOOLS.md 部分保持一致，
- * 仅将 `SERVER_URL_PLACEHOLDER` 替换为实际的 serverUrl。
+ * 指导 AI Agent 使用 OpenClaw 原生媒体出站机制（而非直接调用 REST API）
+ * 将文件发送到用户手机 App。
  */
 function buildToolsSection(serverUrl) {
-    // 模板中的占位符，与 install.sh 的 SERVER_URL_PLACEHOLDER 一致
     const template = `
 
 ---
 
 ## InfinSoul Channel Plugin — 发送文件到手机 App
 
-安装 InfinSoul 插件后，AI Agent 可通过 InfinSoul Server 的 REST API 上传文件并发送给用户的手机 App。
+安装 InfinSoul 插件后，AI Agent 可通过 OpenClaw 的原生媒体出站机制将文件发送到用户的手机 App。
+**无需手动调用任何 REST API — OpenClaw 框架会自动处理上传。**
 
-### 服务器信息
+### 发送方式
 
-| 项目 | 值 |
-|------|-----|
-| Server URL | \`${serverUrl}\` |
-| API Key | 见 \`openclaw.json\` → \`channels.infinsoul.apiKey\` |
-| Agent ID | 见 \`openclaw.json\` → \`channels.infinsoul.agentId\` |
-
-### 上传文件
-
-\`\`\`bash
-# 上传文件到 InfinSoul Server
-curl -sk -X POST "${serverUrl}/api/media/upload" \\
-  -H "X-Api-Key: <API_KEY>" \\
-  -F "file=@/path/to/file"
-
-# 响应示例
-# { "mediaUrl": "${serverUrl}/api/media/<uuid>.png", "mediaBytes": 171658, "mediaMime": "image/png" }
-\`\`\`
-
-### 在回复中嵌入文件
-
-拿到 \`mediaUrl\` 后，在回复中用 Markdown 语法嵌入：
+在回复中直接使用 Markdown 语法引用本地文件路径：
 
 | 文件类型 | 回复语法 | App 效果 |
 |---------|---------|---------|
-| 图片 | \`![描述](mediaUrl)\` | 直接显示图片 |
-| 文档（PDF/Word/Excel） | \`[文件名](mediaUrl)\` | 点击下载或打开 |
-| 语音 | \`[语音消息](mediaUrl)\` | 点击播放 |
+| 图片 | \`![描述](/absolute/path/to/image.png)\` | 直接显示图片 |
+| 文档 | \`[文件名.pdf](/absolute/path/to/document.pdf)\` | 点击下载 |
+| 任意文件 | \`[文件名](/absolute/path/to/file)\` | 点击下载 |
 
-### 示例：发送截图
+### 示例
 
 \`\`\`markdown
-这是当前屏幕的截图：
+这是你要求的报告：
 
-![截图](${serverUrl}/api/media/<uuid>.png)
+[月度报告.md](/home/jacky/.openclaw/workspace/reports/monthly-report.md)
 \`\`\`
 
-### 注意事项
+### 重要提示
 
-- Server URL、API Key 和 Agent ID 在安装配对时已写入 \`openclaw.json\`
-- AI Agent 应在首次启动时读取 \`openclaw.json\` 获取这些值
-- 上传 API 不需要配对即可使用，只要有有效的 API Key
+- **使用绝对路径**引用文件，确保 OpenClaw 可以读取
+- 文件会自动上传到 InfinSoul Server（\`${serverUrl}\`）
+- 不要尝试自行调用 upload API — 插件内部已处理认证和上传
+- 支持的格式：图片（png/jpg/gif/webp）、文档（pdf/docx/xlsx/md/txt）、音频（mp3/wav/ogg）
 `;
     return template;
 }
