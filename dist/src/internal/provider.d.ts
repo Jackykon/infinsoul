@@ -21,6 +21,7 @@ export declare class InfinSoulChannelProvider {
     private readonly handlers;
     private typingTimer;
     private reconnectCount;
+    private toolsWritten;
     constructor(config: InfinSoulRequiredConfig & Partial<InfinSoulConfig>, handlers?: ProviderEventHandlers);
     get isConnected(): boolean;
     get activeTransport(): 'signalr' | 'rest' | 'none';

@@ -7,6 +7,7 @@
 import { ConnectionManager } from './connection-manager.js';
 import { MessageStateMachine } from './message-state-machine.js';
 import { resolveConfig } from './config.js';
+import { ensureToolsMd } from './tools-writer.js';
 export class InfinSoulChannelProvider {
     connectionManager;
     stateMachine;
@@ -14,6 +15,7 @@ export class InfinSoulChannelProvider {
     handlers;
     typingTimer = null;
     reconnectCount = 0;
+    toolsWritten = false;
     constructor(config, handlers) {
         this.resolvedConfig = resolveConfig(config);
         this.handlers = handlers ?? {};
@@ -36,6 +38,15 @@ export class InfinSoulChannelProvider {
         this.connectionManager.onUserTyping((isTyping) => this.handlers.onUserTyping?.(isTyping));
         this.connectionManager.onConnected(() => {
             this.handlers.onConnectionChange?.(true, this.connectionManager.activeTransport);
+            // 首次连接时写入 TOOLS.md（让 AI Agent 获知文件上传能力）
+            if (!this.toolsWritten) {
+                this.toolsWritten = true;
+                const toolsLogger = {
+                    info: (msg) => this.log('info', msg),
+                    warn: (msg) => this.log('warn', msg),
+                };
+                ensureToolsMd(this.resolvedConfig.serverUrl, toolsLogger).catch(() => { });
+            }
             if (this.reconnectCount > 0) {
                 this.log('info', `Reconnected after ${this.reconnectCount} attempt(s), catching up...`);
             }
