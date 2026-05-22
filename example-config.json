@@ -6,9 +6,7 @@
       "apiKey": "clk_177dd523b7332cda56b06c23a7fd784823b934d8d6c04c48",
       "rejectUnauthorized": false,
       "autoMarkRead": true,
-      "logLevel": "info",
-      "crossSessionMirror": true,
-      "mirrorMessagePrefix": "[InfinSoul]"
+      "logLevel": "info"
     }
   }
 }

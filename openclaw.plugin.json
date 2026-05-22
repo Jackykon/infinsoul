@@ -43,15 +43,10 @@
             "enum": ["debug", "info", "warn", "error"],
             "description": "Log verbosity level."
           },
-          "crossSessionMirror": {
-            "type": "boolean",
-            "description": "Enable cross-channel session mirror. When true, messages are synced across channel sessions.",
-            "default": true
-          },
-          "mirrorMessagePrefix": {
+          "senderLabel": {
             "type": "string",
-            "description": "Prefix prepended to mirrored messages to indicate their source channel.",
-            "default": "[InfinSoul]"
+            "description": "Display name for InfinSoul App messages in Web UI when dmScope=main. Falls back to agentName, then 'InfinSoul App'.",
+            "default": ""
           }
         }
       },
@@ -60,8 +55,7 @@
         "agentId": { "label": "Agent ID", "placeholder": "UUID" },
         "apiKey": { "label": "API Key", "sensitive": true },
         "rejectUnauthorized": { "label": "Verify TLS Certificate" },
-        "crossSessionMirror": { "label": "Cross-Session Mirror" },
-        "mirrorMessagePrefix": { "label": "Mirror Message Prefix" }
+        "senderLabel": { "label": "Sender Display Name" }
       }
     }
   },
