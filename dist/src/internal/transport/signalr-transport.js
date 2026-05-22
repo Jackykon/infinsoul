@@ -298,7 +298,7 @@ export class SignalRTransport {
     registerEventHandlers() {
         if (!this.connection)
             return;
-        this.connection.on('ReceiveMessage', (messageId, agentId, senderType, content, sentAt, contentType, mediaUrl, mediaBytes, mediaMime) => {
+        this.connection.on('ReceiveMessage', (messageId, agentId, senderType, content, sentAt, contentType, mediaUrl, mediaBytes, mediaMime, senderDisplayName) => {
             const payload = {
                 messageId,
                 agentId,
@@ -309,6 +309,7 @@ export class SignalRTransport {
                 mediaUrl: mediaUrl ?? undefined,
                 mediaBytes: mediaBytes ?? undefined,
                 mediaMime: mediaMime ?? undefined,
+                senderDisplayName: senderDisplayName ?? undefined,
                 isDelivered: false,
                 isRead: false,
                 isRecalled: false,

@@ -241,6 +241,7 @@ export class RestTransport implements ITransport {
       mediaUrl: msg.mediaUrl ?? undefined,
       mediaBytes: msg.mediaBytes ?? undefined,
       mediaMime: msg.mediaMime ?? undefined,
+      senderDisplayName: msg.senderDisplayName ?? undefined,
       isDelivered: msg.isDelivered,
       isRead: msg.isRead,
       isRecalled: msg.isRecalled,

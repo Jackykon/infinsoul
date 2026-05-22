@@ -359,7 +359,8 @@ export class SignalRTransport implements ITransport {
         contentType: number,
         mediaUrl: string | null,
         mediaBytes: number | null,
-        mediaMime: string | null
+        mediaMime: string | null,
+        senderDisplayName: string | null
       ) => {
         const payload: IncomingPayload = {
           messageId,
@@ -371,6 +372,7 @@ export class SignalRTransport implements ITransport {
           mediaUrl: mediaUrl ?? undefined,
           mediaBytes: mediaBytes ?? undefined,
           mediaMime: mediaMime ?? undefined,
+          senderDisplayName: senderDisplayName ?? undefined,
           isDelivered: false,
           isRead: false,
           isRecalled: false,
