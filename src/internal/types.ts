@@ -59,6 +59,12 @@ export interface IncomingPayload {
   readAt?: string;
   /** 最后编辑时间（ISO 8601） */
   editedAt?: string;
+  /**
+   * 发送者显示名称（P7 新增，由 InfinSoul Server 注入）。
+   * 当 Server 支持时，此字段包含 App 用户的真实名称（如 "小风"）。
+   * Plugin 侧 SenderName fallback 链：senderDisplayName → senderLabel → agentName → agentId
+   */
+  senderDisplayName?: string;
 }
 
 /** 消息编辑事件负载 */
@@ -125,6 +131,8 @@ export interface MessageResponse {
   mediaUrl: string | null;
   mediaBytes: number | null;
   mediaMime: string | null;
+  /** P7 新增：App 用户真实显示名称（Server 支持时注入） */
+  senderDisplayName?: string | null;
 }
 
 /** 服务端历史消息分页响应 */

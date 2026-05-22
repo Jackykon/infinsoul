@@ -35,6 +35,45 @@ function trackDeliveredMessageId(messageId) {
     }
     deliveredMessageIds.add(messageId);
 }
+/**
+ * deliver/hook 双路去重缓存。
+ *
+ * 问题背景（P8）：
+ *   当 dmScope=main 时，App 触发的对话会经过两条路径调用 sendReply：
+ *     1. deliver 回调路径（dispatchReplyWithBufferedBlockDispatcher）
+ *     2. before_message_write hook 路径（拦截 main session 的 assistant 写入）
+ *   二者相互不感知，导致 App 收到两条相同的回复消息。
+ *
+ * 修复策略：
+ *   - deliver 路径发送成功后，将消息内容前缀（200 字符）作为 key 写入此 Map，记录时间戳
+ *   - before_message_write hook 发送前检查：若内容前缀命中且在 DEDUP_WINDOW_MS 内，跳过
+ *   - Map 在超出 MAX_DEDUP_SIZE 时清空（避免内存泄漏）
+ */
+const recentDeliveredContents = new Map();
+const DEDUP_WINDOW_MS = 5_000;
+const MAX_DEDUP_SIZE = 200;
+function makeContentKey(text) {
+    return text.slice(0, 200);
+}
+/** deliver 路径：记录已发送内容（发送成功后调用） */
+function markDelivered(text) {
+    if (recentDeliveredContents.size >= MAX_DEDUP_SIZE) {
+        recentDeliveredContents.clear();
+    }
+    recentDeliveredContents.set(makeContentKey(text), Date.now());
+}
+/** hook 路径：检查是否已被 deliver 路径发送过（命中则应跳过） */
+function wasRecentlyDelivered(text) {
+    const key = makeContentKey(text);
+    const ts = recentDeliveredContents.get(key);
+    if (ts === undefined)
+        return false;
+    if (Date.now() - ts > DEDUP_WINDOW_MS) {
+        recentDeliveredContents.delete(key);
+        return false;
+    }
+    return true;
+}
 // ==================== 运行时存储 ====================
 const { setRuntime: setInfinSoulRuntime, getRuntime: getInfinSoulRuntime } = createPluginRuntimeStore({
     pluginId: CHANNEL_ID,
@@ -112,17 +151,29 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
             : `${CHANNEL_ID}/${account.accountId ?? "default"}/${route.agentId}`;
         logger?.info(`InfinSoul step2: storePath=${storePath}`);
         // 步骤 3：构建并 finalize 消息上下文
-        // 构建包含媒体信息的消息体
-        let bodyText = msg.content || "";
+        // P3：构建结构化媒体上下文（图片+文字复合消息）
+        // 不再将媒体 URL 拼接进 bodyText，而是通过 MediaUrl/MediaType 字段传递给 OpenClaw，
+        // 让 AI 框架能正确处理多模态输入（图片、文件、语音）。
+        const bodyText = msg.content || "";
+        // 推断媒体 MIME 类型（优先使用 Server 提供的 mediaMime，否则按 contentType 推断）
+        let mediaUrl;
+        let mediaType;
         if (msg.mediaUrl) {
-            const mediaDesc = msg.contentType === 2 ? "[用户发送了一张图片]"
-                : msg.contentType === 3 ? "[用户发送了一个文件]"
-                    : msg.contentType === 4 ? "[用户发送了一条语音消息]"
-                        : "[用户发送了媒体内容]";
-            bodyText = bodyText
-                ? `${bodyText}\n${mediaDesc}\n媒体地址: ${msg.mediaUrl}`
-                : `${mediaDesc}\n媒体地址: ${msg.mediaUrl}`;
+            mediaUrl = msg.mediaUrl;
+            if (msg.mediaMime) {
+                mediaType = msg.mediaMime;
+            }
+            else if (msg.contentType === 2) {
+                mediaType = 'image/jpeg'; // Image：默认 jpeg，OpenClaw 会按实际内容处理
+            }
+            else if (msg.contentType === 3) {
+                mediaType = 'application/octet-stream'; // File
+            }
+            else if (msg.contentType === 4) {
+                mediaType = 'audio/mpeg'; // Voice：默认 mpeg
+            }
         }
+        logger?.info(`InfinSoul step3-pre: bodyText="${bodyText.slice(0, 50)}", mediaUrl=${mediaUrl ?? '(none)'}, mediaType=${mediaType ?? '(none)'}`);
         const rawCtx = {
             Body: bodyText,
             RawBody: bodyText,
@@ -135,7 +186,11 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
             AccountId: account.accountId ?? undefined,
             ChatType: "direct",
             ConversationLabel: forceMainSession ? 'main' : msg.agentId,
-            SenderName: forceMainSession ? senderLabel : msg.agentId,
+            // P7：SenderName fallback 链：msg.senderDisplayName → senderLabel (cfg) → agentId
+            // senderDisplayName 由 InfinSoul Server 注入（Server 支持后生效），表示 App 用户的真实名称
+            SenderName: forceMainSession
+                ? (msg.senderDisplayName?.trim() || senderLabel)
+                : msg.agentId,
             SenderId: forceMainSession ? 'infinsoul-app' : msg.agentId,
             Provider: CHANNEL_ID,
             Surface: CHANNEL_ID,
@@ -144,6 +199,15 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
             CommandAuthorized: true,
             OriginatingChannel: CHANNEL_ID,
         };
+        // P3：注入结构化媒体字段（图片/文件/语音）
+        // OpenClaw 框架会通过 MediaUrl + MediaType 将媒体内容传递给 AI，
+        // 使 AI 能正确处理图片识别、文件分析等多模态任务，
+        // 而不是只看到 "[用户发送了一张图片]" 这样的纯文本描述。
+        if (mediaUrl) {
+            rawCtx['MediaUrl'] = mediaUrl;
+            if (mediaType)
+                rawCtx['MediaType'] = mediaType;
+        }
         const ctxPayload = channelRuntime.reply.finalizeInboundContext(rawCtx);
         logger?.info(`InfinSoul step3: ctxPayload finalized`);
         // 步骤 4：记录入站会话
@@ -306,6 +370,8 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
                     }
                     else {
                         logger?.info(`InfinSoul deliver: reply sent OK, msgId=${result.messageId}`);
+                        // P8 去重：记录已发送内容，防止 before_message_write hook 再次转发
+                        markDelivered(text);
                     }
                     // 发送 "处理完成" 通知（静默失败，不阻塞消息流）
                     notifyAgentStatus(account.serverUrl, account.apiKey, account.agentId, {
@@ -397,6 +463,11 @@ export function registerInfinSoulRuntime(api) {
         }
         if (!text?.trim())
             return;
+        // P8 去重：deliver 路径已发送过此内容，hook 跳过，避免 App 收到重复消息
+        if (wasRecentlyDelivered(text)) {
+            api.logger.info(`[InfinSoul] before_message_write 跳过重复内容（deliver 路径已发送）`);
+            return;
+        }
         // fire-and-forget：异步转发，不阻塞同步 hook
         const p = getProvider();
         if (!p)
