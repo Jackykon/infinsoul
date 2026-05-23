@@ -62,7 +62,7 @@ InfinSoul AI Agent 的 OpenClaw Channel Plugin 适配器。通过本插件，可
 
 1. 安装本插件：
    ```bash
-   npm install ./infinsoul-openclaw-channel-2.2.0-beta.tgz
+   npm install ./infinsoul-openclaw-channel-4.2.0-beta.tgz
    ```
 
 2. 在 OpenClaw 中安装插件：
