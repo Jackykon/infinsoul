@@ -81,7 +81,7 @@ InfinSoul AI Agent 的 OpenClaw Channel Plugin 适配器。通过本插件，可
   },
   "channels": {
     "infinsoul": {
-      "serverUrl": "https://www.infinsoul.com",
+      "serverUrl": "https://joe.infinsoul.com",
       "agentId": "your-agent-id",
       "apiKey": "your-api-key",
       "rejectUnauthorized": false,

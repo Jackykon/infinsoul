@@ -8,7 +8,7 @@ import { createChatChannelPlugin, createChannelPluginBase, buildChannelOutboundS
 import { InfinSoulChannelProvider } from "./internal/provider.js";
 import { pairingWithRetry } from "./internal/pairing.js";
 import { getInfinSoulRuntime } from "./runtime.js";
-const DEFAULT_SERVER_URL = "https://www.infinsoul.com";
+const DEFAULT_SERVER_URL = "https://joe.infinsoul.com";
 // ==================== 运行时 Provider 存储 ====================
 let provider = null;
 export function getProvider() {

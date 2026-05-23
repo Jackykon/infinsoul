@@ -32,7 +32,7 @@ export interface AgentStatusNotifyBody {
  * 含 2 次指数退避重试（500ms → 1s），静默失败不阻塞消息流。
  * 认证使用 X-Api-Key 头，与现有 profile override 等调用一致。
  *
- * @param serverUrl InfinSoul Server 地址（如 https://www.infinsoul.com）
+ * @param serverUrl InfinSoul Server 地址（如 https://joe.infinsoul.com）
  * @param apiKey API Key（clk_ + 48 hex chars）
  * @param agentId Agent UUID
  * @param body 状态通知请求体
