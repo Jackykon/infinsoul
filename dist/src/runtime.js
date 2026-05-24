@@ -152,9 +152,13 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
         logger?.info(`InfinSoul step2: storePath=${storePath}`);
         // 步骤 3：构建并 finalize 消息上下文
         // P3：构建结构化媒体上下文（图片+文字复合消息）
-        // 不再将媒体 URL 拼接进 bodyText，而是通过 MediaUrl/MediaType 字段传递给 OpenClaw，
-        // 让 AI 框架能正确处理多模态输入（图片、文件、语音）。
-        const bodyText = msg.content || "";
+        //     通过 MediaUrl/MediaType 字段传递给 OpenClaw，让多模态 AI 能直接消费原生媒体。
+        // P9：媒体附件 Markdown 兜底（修复 "图片+文字" / "文件+文字" 复合消息丢字段问题）
+        //     部分 OpenClaw 版本 / AI 模型仅读取 ctx.Body，不读取 ctx.MediaUrl，
+        //     会导致用户发送的复合消息只有文字或只有附件被 AI 感知，另一半被丢弃。
+        //     此步骤将媒体链接以 Markdown 形式合入 Body，使任何 AI 都能同时看到文字与附件；
+        //     ctx.MediaUrl/MediaType 仍保留，对多模态 AI 完全兼容。
+        let bodyText = msg.content || "";
         // 推断媒体 MIME 类型（优先使用 Server 提供的 mediaMime，否则按 contentType 推断）
         let mediaUrl;
         let mediaType;
@@ -172,8 +176,58 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
             else if (msg.contentType === 4) {
                 mediaType = 'audio/mpeg'; // Voice：默认 mpeg
             }
+            // P9：构造 Markdown 兜底链接并合入 bodyText
+            //   设计目标：让 "图片+文字" / "文件+文字" 复合消息在 ctx.Body 里同时呈现
+            //   两部分内容，避免任何只读 Body 不读 MediaUrl 的 AI 模型丢字段。
+            const userText = bodyText.trim();
+            const isImage = msg.contentType === 2;
+            const isVoice = msg.contentType === 4;
+            const isFile = msg.contentType === 3;
+            // App 在用户未输入 caption 时会把 fileName 塞进 content（兜底行为），
+            // 这种字符串本身不是真实的文字内容，需要识别并避免重复呈现。
+            // 判定：无空格 + 含扩展名（1~10 个字母数字），如 "image.jpg" / "contract.pdf"。
+            const looksLikeFileName = /^[^\s\/\\]+\.[a-zA-Z0-9]{1,10}$/.test(userText);
+            // 推导 link label：
+            //   - 图片：固定 "image"（多模态 AI 仅需识别它是图片）
+            //   - 语音：固定 "voice"
+            //   - 文件：优先用 userText（若像文件名）；否则从 mediaUrl 尾段提取真实文件名（含扩展名）
+            let linkLabel;
+            if (isImage) {
+                linkLabel = 'image';
+            }
+            else if (isVoice) {
+                linkLabel = 'voice';
+            }
+            else if (isFile && looksLikeFileName) {
+                linkLabel = userText;
+            }
+            else {
+                const urlTail = mediaUrl.split('?')[0].split('/').pop() ?? '';
+                try {
+                    linkLabel = decodeURIComponent(urlTail) || 'file';
+                }
+                catch {
+                    linkLabel = urlTail || 'file';
+                }
+            }
+            const attachmentMd = isImage
+                ? `![${linkLabel}](${mediaUrl})`
+                : `[${linkLabel}](${mediaUrl})`;
+            // 是否抑制 userText：
+            //   - 语音：永远抑制（content="voice:1234ms" 是内部格式）
+            //   - 文件：当 userText === linkLabel（即就是文件名本身）时抑制，避免重复
+            //   - 图片：当 userText 看起来是图片文件名（App 兜底）时抑制
+            const suppressUserText = isVoice
+                || (isFile && userText === linkLabel)
+                || (isImage && looksLikeFileName);
+            if (suppressUserText || !userText) {
+                bodyText = attachmentMd;
+            }
+            else {
+                bodyText = `${userText}\n\n${attachmentMd}`;
+            }
         }
-        logger?.info(`InfinSoul step3-pre: bodyText="${bodyText.slice(0, 50)}", mediaUrl=${mediaUrl ?? '(none)'}, mediaType=${mediaType ?? '(none)'}`);
+        logger?.info(`InfinSoul step3-pre: bodyText="${bodyText.slice(0, 80)}", mediaUrl=${mediaUrl ?? '(none)'}, mediaType=${mediaType ?? '(none)'}`);
         const rawCtx = {
             Body: bodyText,
             RawBody: bodyText,
