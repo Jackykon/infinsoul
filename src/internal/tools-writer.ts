@@ -101,6 +101,7 @@ function buildToolsSection(serverUrl: string): string {
 - 文件会自动上传到 InfinSoul Server（\`${serverUrl}\`）
 - 不要尝试自行调用 upload API — 插件内部已处理认证和上传
 - 支持的格式：图片（png/jpg/gif/webp）、文档（pdf/docx/xlsx/md/txt）、音频（mp3/wav/ogg）
+- **单条文本回复请控制在 30KB 以内**（约 1 万汉字 / 3 万 ASCII 字符）。实时通道（SignalR）单消息上限 32KB，超长内容请先写入文件，再通过上面的 Markdown 文件链接方式发送，插件会自动改走 REST 上传通道
 `;
 
   return template;
