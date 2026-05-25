@@ -106,6 +106,30 @@ export class InfinSoulChannelProvider {
         }
         return result;
     }
+    /**
+     * 发送已上传媒体的引用消息（跳过上传步骤）。
+     *
+     * 适用场景：大文件（> 4 MB）由调用方通过 REST 直传上传后，
+     * 仅需通过 SignalR/REST 发送轻量元数据消息（contentType + mediaUrl + mediaBytes + mediaMime），
+     * 避免大消息体触发 SignalR 单条消息上限（~6 MB）。
+     */
+    async sendMediaByReference(mediaUrl, mediaBytes, mediaMime, contentType, caption) {
+        const result = await this.connectionManager.sendMessage({
+            content: caption ?? '',
+            contentType,
+            mediaUrl,
+            mediaBytes,
+            mediaMime,
+        });
+        if (!result.error) {
+            this.connectionManager.sendTyping(false).catch(() => { });
+            this.clearTypingTimeout();
+            if (this.resolvedConfig.autoMarkRead) {
+                this.connectionManager.markChatRead(this.resolvedConfig.agentId).catch(() => { });
+            }
+        }
+        return result;
+    }
     async editMessage(messageId, content, contentType = 0) {
         return this.connectionManager.editMessage(messageId, content, contentType);
     }

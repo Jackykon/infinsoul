@@ -36,17 +36,23 @@ export declare function handleInboundMessage(msg: IncomingPayload, account: Infi
  * - 日志输出
  * - 注册 before_message_write hook（出站回复转发到 InfinSoul App）
  *
- * 出站转发逻辑：
- *   当 dmScope === "main" 时，所有 main session 中 assistant 角色的消息都需要
- *   同步转发到 InfinSoul App，否则 Web UI 产生的回复不会出现在手机上。
+ * 出站转发双路径架构（dmScope=main 时）：
+ *   当 dmScope === "main" 时，assistant 回复需要同步到 InfinSoul App，
+ *   否则 Web UI 产生的回复不会出现在手机上。出站通过两条路径协同完成：
  *
- *   注意：before_message_write 是同步 hook，不能 await。
- *   provider.sendReply() 异步调用以 fire-and-forget 方式运行，错误静默处理。
+ *   路径 A — deliver 回调（异步）：
+ *     由 dispatchReplyWithBufferedBlockDispatcher 触发，处理 InfinSoul App
+ *     消息触发的 AI 回复。支持文本、内嵌媒体、URL 媒体三种负载。
+ *     大文件（> 4 MB）自动走 REST 直传 + 引用消息路径。
  *
- *   去重：deliver 回调（InfinSoul App → Agent 路径）和此 hook（Web UI → App 路径）
- *   都会调用 sendReply。为避免重复，deliver 路径在收到消息时将 messageId 加入
- *   recentDeliveredRunIds，hook 检查该集合并跳过已发送的轮次。
- *   由于 deliver 路径的 runId 与消息轮次绑定，而 hook 基于 sessionKey 全局拦截，
- *   此处采用简单策略：通过消息内容哈希去重（窗口 5 秒）。
+ *   路径 B — before_message_write hook（同步，fire-and-forget）：
+ *     拦截 main session 中所有 assistant 消息的文本部分并转发。
+ *     主要覆盖 Web UI 产生的回复（不经过 deliver 回调）。
+ *     仅处理文本，不处理媒体（同步 hook 无法执行异步上传）。
+ *     媒体出站由 deliver 回调或 channel.ts outbound sendMedia handler 负责。
+ *
+ *   P8 内容去重（5 秒窗口）防止两条路径重复发送同一段文本：
+ *     deliver 路径先 markDelivered() 再 await 发送，
+ *     hook 路径 wasRecentlyDelivered() 检查后跳过。
  */
 export declare function registerInfinSoulRuntime(api: OpenClawPluginApi): void;

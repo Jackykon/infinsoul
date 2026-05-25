@@ -9,7 +9,7 @@
  */
 import { createPluginRuntimeStore } from "openclaw/plugin-sdk/runtime-store";
 import { getProvider } from "./channel.js";
-import { ContentType } from "./internal/types.js";
+import { ContentType, inferMimeType } from "./internal/types.js";
 import { notifyAgentStatus } from "./status-notify.js";
 /**
  * 更准确的 Markdown 检测函数。
@@ -73,6 +73,54 @@ function wasRecentlyDelivered(text) {
         return false;
     }
     return true;
+}
+// ==================== 大文件出站回退 ====================
+/** SignalR 大消息体安全阈值：超过此大小的文件走 REST 直传 + 引用消息路径 */
+const LARGE_FILE_THRESHOLD = 4 * 1024 * 1024; // 4 MB
+/**
+ * 出站媒体发送：自动根据文件大小选择传输路径。
+ *
+ * - 小文件（≤ 4 MB）：走 Provider.sendMedia() 正常路径（REST 上传 + SignalR 元数据）
+ * - 大文件（> 4 MB）：REST 直传上传 + sendMediaByReference（仅发轻量元数据消息），
+ *   避免大消息体触发 SignalR ~6 MB 单条消息上限
+ */
+async function outboundSendMedia(file, fileName, contentType, caption, account, logger) {
+    const p = getProvider();
+    if (!p) {
+        return { messageId: '', timestamp: new Date().toISOString(), error: 'provider not initialized' };
+    }
+    const fileSize = file.byteLength ?? file.length;
+    // 小文件：走正常路径
+    if (fileSize <= LARGE_FILE_THRESHOLD) {
+        return p.sendMedia(file, fileName, contentType, caption);
+    }
+    // 大文件：REST 直传上传 + 引用消息
+    const sizeMB = (fileSize / 1024 / 1024).toFixed(2);
+    logger?.info(`Large file (${sizeMB} MB) exceeding SignalR safety threshold, using REST direct upload fallback`);
+    try {
+        const url = `${account.serverUrl}/api/media/upload`;
+        const form = new FormData();
+        const fileObj = new File([file], fileName, { type: inferMimeType(fileName) });
+        form.append('file', fileObj);
+        const resp = await fetch(url, {
+            method: 'POST',
+            headers: { 'X-Api-Key': account.apiKey },
+            body: form,
+        });
+        if (!resp.ok) {
+            const errBody = await resp.text().catch(() => '');
+            logger?.error(`REST direct upload failed: HTTP ${resp.status} ${errBody}`);
+            return { messageId: '', timestamp: new Date().toISOString(), error: `REST upload failed: HTTP ${resp.status}` };
+        }
+        const uploadResult = (await resp.json());
+        logger?.info(`REST direct upload succeeded: mediaUrl=${uploadResult.mediaUrl}, size=${uploadResult.mediaBytes} bytes`);
+        // 通过轻量 SignalR 消息发送媒体引用（不含文件体）
+        return p.sendMediaByReference(uploadResult.mediaUrl, uploadResult.mediaBytes, uploadResult.mediaMime, contentType, caption);
+    }
+    catch (err) {
+        logger?.error(`REST direct upload fallback failed: ${err instanceof Error ? err.message : String(err)}`);
+        return { messageId: '', timestamp: new Date().toISOString(), error: `REST upload fallback failed: ${err instanceof Error ? err.message : String(err)}` };
+    }
 }
 // ==================== 运行时存储 ====================
 const { setRuntime: setInfinSoulRuntime, getRuntime: getInfinSoulRuntime } = createPluginRuntimeStore({
@@ -316,7 +364,13 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
                         }
                         if (caption)
                             markDelivered(caption);
-                        const result = await p.sendMedia(mediaData.file, mediaData.fileName, mediaData.contentType, mediaData.caption);
+                        // 扩展名推断 contentType：OpenClaw 传入的 mediaData.contentType 可能是 File(3)
+                        // 而非实际类型（如音频应为 Voice(4)），通过文件扩展名修正
+                        const ext = mediaData.fileName.split('.').pop()?.toLowerCase() ?? '';
+                        const contentType = (['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'].includes(ext)) ? ContentType.Image
+                            : (['mp3', 'wav', 'm4a', 'ogg', 'aac', 'flac'].includes(ext)) ? ContentType.Voice
+                                : mediaData.contentType;
+                        const result = await outboundSendMedia(mediaData.file, mediaData.fileName, contentType, mediaData.caption, account, logger);
                         if (result.error) {
                             logger?.error(`InfinSoul 媒体消息发送失败: ${result.error}`);
                         }
@@ -395,7 +449,7 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
                                 contentType = ContentType.File;
                             }
                             logger?.info(`InfinSoul deliver: sending media fileName=${fileName}, contentType=${contentType}, caption=${text ? `"${text.slice(0, 50)}"` : '(none)'}`);
-                            const result = await p.sendMedia(fileData, fileName, contentType, text || undefined);
+                            const result = await outboundSendMedia(fileData, fileName, contentType, text || undefined, account, logger);
                             if (result.error) {
                                 logger?.error(`InfinSoul deliver: media send failed — ${result.error}`);
                             }
@@ -499,22 +553,48 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
  * - 日志输出
  * - 注册 before_message_write hook（出站回复转发到 InfinSoul App）
  *
- * 出站转发逻辑：
- *   当 dmScope === "main" 时，所有 main session 中 assistant 角色的消息都需要
- *   同步转发到 InfinSoul App，否则 Web UI 产生的回复不会出现在手机上。
+ * 出站转发双路径架构（dmScope=main 时）：
+ *   当 dmScope === "main" 时，assistant 回复需要同步到 InfinSoul App，
+ *   否则 Web UI 产生的回复不会出现在手机上。出站通过两条路径协同完成：
  *
- *   注意：before_message_write 是同步 hook，不能 await。
- *   provider.sendReply() 异步调用以 fire-and-forget 方式运行，错误静默处理。
+ *   路径 A — deliver 回调（异步）：
+ *     由 dispatchReplyWithBufferedBlockDispatcher 触发，处理 InfinSoul App
+ *     消息触发的 AI 回复。支持文本、内嵌媒体、URL 媒体三种负载。
+ *     大文件（> 4 MB）自动走 REST 直传 + 引用消息路径。
  *
- *   去重：deliver 回调（InfinSoul App → Agent 路径）和此 hook（Web UI → App 路径）
- *   都会调用 sendReply。为避免重复，deliver 路径在收到消息时将 messageId 加入
- *   recentDeliveredRunIds，hook 检查该集合并跳过已发送的轮次。
- *   由于 deliver 路径的 runId 与消息轮次绑定，而 hook 基于 sessionKey 全局拦截，
- *   此处采用简单策略：通过消息内容哈希去重（窗口 5 秒）。
+ *   路径 B — before_message_write hook（同步，fire-and-forget）：
+ *     拦截 main session 中所有 assistant 消息的文本部分并转发。
+ *     主要覆盖 Web UI 产生的回复（不经过 deliver 回调）。
+ *     仅处理文本，不处理媒体（同步 hook 无法执行异步上传）。
+ *     媒体出站由 deliver 回调或 channel.ts outbound sendMedia handler 负责。
+ *
+ *   P8 内容去重（5 秒窗口）防止两条路径重复发送同一段文本：
+ *     deliver 路径先 markDelivered() 再 await 发送，
+ *     hook 路径 wasRecentlyDelivered() 检查后跳过。
  */
 export function registerInfinSoulRuntime(api) {
     api.logger.info(`InfinSoul Channel 已注册`);
     // ── 出站转发 hook：将 main session 的 assistant 回复推送到 InfinSoul App ──
+    //
+    // 双路径设计说明（hook + deliver）：
+    //   本 hook 与 deliver 回调构成出站转发的双路径，两者协同工作：
+    //
+    //   1. deliver 回调：处理 InfinSoul App 消息触发的 AI 回复，支持文本+媒体完整转发。
+    //      由 dispatchReplyWithBufferedBlockDispatcher 触发，是异步回调。
+    //
+    //   2. before_message_write hook：拦截 main session 中所有 assistant 消息的文本部分，
+    //      转发到 InfinSoul App。这是为了覆盖 Web UI 产生的回复（不经过 deliver 回调），
+    //      确保手机端能看到 Web 端的对话。本 hook 仅处理文本，不处理媒体——
+    //      因为 hook 是同步的，不能执行异步上传操作；媒体的出站由 deliver 回调
+    //      或 channel.ts 的 outbound sendMedia handler 负责。
+    //
+    //   P8 内容去重（5 秒窗口）防止两条路径重复发送同一段文本：
+    //   deliver 路径先 markDelivered() 再 await 发送，hook 路径 wasRecentlyDelivered() 检查跳过。
+    //
+    //   已知局限：Web UI 对话中 AI 生成的媒体（如图片/音频）不会通过 hook 转发，
+    //   需依赖 channel.ts 的 outbound sendMedia handler 处理。若该 handler 未被触发，
+    //   则 App 端只收到文本、不收到媒体——这是当前架构的已知取舍。
+    //
     api.on('before_message_write', (event, ctx) => {
         // 只处理 agent:main:main 会话
         const sessionKey = ctx.sessionKey ?? event.sessionKey;
