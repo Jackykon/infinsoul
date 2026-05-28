@@ -118,7 +118,7 @@ export class SignalRTransport {
                 resolve(result);
             };
             this.connection
-                .invoke('SendMessageToUser', payload.content, payload.contentType, payload.mediaUrl ?? null, payload.mediaBytes ?? null, payload.mediaMime ?? null)
+                .invoke('SendMessageToUser', payload.content, payload.contentType, payload.mediaUrl ?? null, payload.mediaBytes ?? null, payload.mediaMime ?? null, payload.mediaFileName ?? null)
                 .catch((err) => {
                 clearTimeout(timeoutId);
                 this.pendingResolve = null;
@@ -298,7 +298,7 @@ export class SignalRTransport {
     registerEventHandlers() {
         if (!this.connection)
             return;
-        this.connection.on('ReceiveMessage', (messageId, agentId, senderType, content, sentAt, contentType, mediaUrl, mediaBytes, mediaMime, senderDisplayName) => {
+        this.connection.on('ReceiveMessage', (messageId, agentId, senderType, content, sentAt, contentType, mediaUrl, mediaBytes, mediaMime, senderDisplayName, mediaFileName) => {
             const payload = {
                 messageId,
                 agentId,
@@ -309,6 +309,7 @@ export class SignalRTransport {
                 mediaUrl: mediaUrl ?? undefined,
                 mediaBytes: mediaBytes ?? undefined,
                 mediaMime: mediaMime ?? undefined,
+                mediaFileName: mediaFileName ?? undefined,
                 senderDisplayName: senderDisplayName ?? undefined,
                 isDelivered: false,
                 isRead: false,
@@ -377,6 +378,7 @@ export class SignalRTransport {
             mediaUrl: msg.mediaUrl ?? undefined,
             mediaBytes: msg.mediaBytes ?? undefined,
             mediaMime: msg.mediaMime ?? undefined,
+            mediaFileName: msg.mediaFileName ?? undefined,
             isDelivered: msg.isDelivered,
             isRead: msg.isRead,
             isRecalled: msg.isRecalled,

@@ -38,7 +38,7 @@ export declare class InfinSoulChannelProvider {
      * 仅需通过 SignalR/REST 发送轻量元数据消息（contentType + mediaUrl + mediaBytes + mediaMime），
      * 避免大消息体触发 SignalR 单条消息上限（~6 MB）。
      */
-    sendMediaByReference(mediaUrl: string, mediaBytes: number, mediaMime: string, contentType: ContentType, caption?: string): Promise<SendResult>;
+    sendMediaByReference(mediaUrl: string, mediaBytes: number, mediaMime: string, contentType: ContentType, caption?: string, mediaFileName?: string): Promise<SendResult>;
     editMessage(messageId: string, content: string, contentType?: ContentType): Promise<void>;
     recallMessage(messageId: string): Promise<void>;
     getHistory(limit?: number, before?: string): Promise<HistoryResult>;

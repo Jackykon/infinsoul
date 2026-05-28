@@ -96,6 +96,7 @@ export class InfinSoulChannelProvider {
             mediaUrl: upload.mediaUrl,
             mediaBytes: upload.mediaBytes,
             mediaMime: upload.mediaMime,
+            mediaFileName: upload.mediaFileName,
         });
         if (!result.error) {
             this.connectionManager.sendTyping(false).catch(() => { });
@@ -113,13 +114,14 @@ export class InfinSoulChannelProvider {
      * 仅需通过 SignalR/REST 发送轻量元数据消息（contentType + mediaUrl + mediaBytes + mediaMime），
      * 避免大消息体触发 SignalR 单条消息上限（~6 MB）。
      */
-    async sendMediaByReference(mediaUrl, mediaBytes, mediaMime, contentType, caption) {
+    async sendMediaByReference(mediaUrl, mediaBytes, mediaMime, contentType, caption, mediaFileName) {
         const result = await this.connectionManager.sendMessage({
             content: caption ?? '',
             contentType,
             mediaUrl,
             mediaBytes,
             mediaMime,
+            mediaFileName,
         });
         if (!result.error) {
             this.connectionManager.sendTyping(false).catch(() => { });

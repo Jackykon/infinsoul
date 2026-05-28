@@ -120,7 +120,7 @@ async function outboundSendMedia(file, fileName, contentType, caption, account, 
         const uploadResult = (await resp.json());
         logger?.info(`REST direct upload succeeded: mediaUrl=${uploadResult.mediaUrl}, size=${uploadResult.mediaBytes} bytes`);
         // 通过轻量 SignalR 消息发送媒体引用（不含文件体）
-        return p.sendMediaByReference(uploadResult.mediaUrl, uploadResult.mediaBytes, uploadResult.mediaMime, contentType, caption);
+        return p.sendMediaByReference(uploadResult.mediaUrl, uploadResult.mediaBytes, uploadResult.mediaMime, contentType, caption, uploadResult.mediaFileName || fileName);
     }
     catch (err) {
         logger?.error(`REST direct upload fallback failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -257,7 +257,7 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
             try {
                 const downloaded = await downloadMediaAsBuffer(mediaUrl, account.apiKey);
                 // 保存到 workspace（框架 staging 需要绝对路径）
-                const relativePath = await saveToWorkspace(downloaded.data, downloaded.mime, _workspaceDir);
+                const relativePath = await saveToWorkspace(downloaded.data, downloaded.mime, _workspaceDir, msg.mediaFileName ?? undefined);
                 const absolutePath = join(_workspaceDir, relativePath);
                 // 标准 Channel 模式：同时设置单数和复数形式
                 // - 单数 MediaPath/MediaType：供 framework staging (stage-sandbox-media.ts)

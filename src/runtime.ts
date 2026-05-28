@@ -344,7 +344,7 @@ export async function handleInboundMessage(
         const downloaded = await downloadMediaAsBuffer(mediaUrl, account.apiKey);
 
         // 保存到 workspace（框架 staging 需要绝对路径）
-        const relativePath = await saveToWorkspace(downloaded.data, downloaded.mime, _workspaceDir);
+        const relativePath = await saveToWorkspace(downloaded.data, downloaded.mime, _workspaceDir, msg.mediaFileName ?? undefined);
         const absolutePath = join(_workspaceDir, relativePath);
 
         // 标准 Channel 模式：同时设置单数和复数形式

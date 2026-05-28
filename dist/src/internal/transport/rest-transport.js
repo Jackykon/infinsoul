@@ -52,6 +52,7 @@ export class RestTransport {
             mediaUrl: payload.mediaUrl,
             mediaBytes: payload.mediaBytes,
             mediaMime: payload.mediaMime,
+            mediaFileName: payload.mediaFileName,
         });
         return {
             messageId: resp.id,
@@ -107,7 +108,7 @@ export class RestTransport {
             throw err;
         }
         const data = (await resp.json());
-        return { mediaUrl: data.mediaUrl, mediaBytes: data.mediaBytes, mediaMime: data.mediaMime };
+        return { mediaUrl: data.mediaUrl, mediaBytes: data.mediaBytes, mediaMime: data.mediaMime, mediaFileName: data.mediaFileName };
     }
     onReceiveMessage(handler) {
         this.receiveHandlers.push(handler);
@@ -174,6 +175,7 @@ export class RestTransport {
             mediaUrl: msg.mediaUrl ?? undefined,
             mediaBytes: msg.mediaBytes ?? undefined,
             mediaMime: msg.mediaMime ?? undefined,
+            mediaFileName: msg.mediaFileName ?? undefined,
             senderDisplayName: msg.senderDisplayName ?? undefined,
             isDelivered: msg.isDelivered,
             isRead: msg.isRead,

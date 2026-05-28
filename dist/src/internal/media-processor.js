@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join, dirname } from 'node:path';
+import { access, mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 /** 图片 base64 阈值：4MB 以内才转 data URL */
 export const IMAGE_BASE64_MAX = 4 * 1024 * 1024;
 /**
@@ -31,15 +31,62 @@ export function imageToBase64DataUrl(data, mime) {
 }
 /**
  * 保存文件到 workspace/InfinSoul/downloads/，返回相对路径
+ *
+ * 当提供 originalName 时，优先使用原始文件名；若文件已存在则追加序号，
+ * 模拟浏览器下载相同档案的行为（report.pdf → report (1).pdf → report (2).pdf）。
+ * 未提供或清洗后为空时，退回到 UUID 命名。
  */
-export async function saveToWorkspace(data, mime, workspaceDir) {
+export async function saveToWorkspace(data, mime, workspaceDir, originalName) {
+    const dir = join(workspaceDir, 'InfinSoul/downloads');
+    await mkdir(dir, { recursive: true });
     const ext = mimeToExt(mime);
-    const fileName = `${randomUUID()}${ext}`;
+    const safeName = sanitizeFileName(originalName);
+    let fileName;
+    if (safeName) {
+        const stem = safeName.includes('.') ? safeName : `${safeName}${ext}`;
+        fileName = stem;
+        // 浏览器式去重：若已有同名文件，追加 (1), (2), ...
+        let counter = 1;
+        while (await fileExists(join(dir, fileName))) {
+            const dotIdx = stem.lastIndexOf('.');
+            if (dotIdx > 0) {
+                fileName = `${stem.slice(0, dotIdx)} (${counter})${stem.slice(dotIdx)}`;
+            }
+            else {
+                fileName = `${stem} (${counter})`;
+            }
+            counter++;
+        }
+    }
+    else {
+        fileName = `${randomUUID()}${ext}`;
+    }
     const relativePath = `InfinSoul/downloads/${fileName}`;
     const fullPath = join(workspaceDir, relativePath);
-    await mkdir(dirname(fullPath), { recursive: true });
     await writeFile(fullPath, data);
     return relativePath;
+}
+/** 清洗原始文件名：移除路径分隔符 / 控制字符 / null 字节 */
+function sanitizeFileName(name) {
+    if (!name)
+        return undefined;
+    let sanitized = name
+        .replace(/[\x00-\x1f\x7f/\\:*?"<>|]/g, '_')
+        .replace(/^\.+/, '')
+        .trim();
+    if (sanitized.length > 200) {
+        sanitized = sanitized.slice(0, 200);
+    }
+    return sanitized || undefined;
+}
+async function fileExists(filePath) {
+    try {
+        await access(filePath);
+        return true;
+    }
+    catch {
+        return false;
+    }
 }
 /**
  * MIME 类型转扩展名
