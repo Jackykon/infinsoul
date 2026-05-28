@@ -158,6 +158,7 @@ export class SignalRTransport implements ITransport {
             payload.mediaUrl ?? null,
             payload.mediaBytes ?? null,
             payload.mediaMime ?? null,
+            payload.mediaFileName ?? null,
           )
           .catch((err: unknown) => {
             clearTimeout(timeoutId);
@@ -360,7 +361,8 @@ export class SignalRTransport implements ITransport {
         mediaUrl: string | null,
         mediaBytes: number | null,
         mediaMime: string | null,
-        senderDisplayName: string | null
+        senderDisplayName: string | null,
+        mediaFileName: string | null,
       ) => {
         const payload: IncomingPayload = {
           messageId,
@@ -372,6 +374,7 @@ export class SignalRTransport implements ITransport {
           mediaUrl: mediaUrl ?? undefined,
           mediaBytes: mediaBytes ?? undefined,
           mediaMime: mediaMime ?? undefined,
+          mediaFileName: mediaFileName ?? undefined,
           senderDisplayName: senderDisplayName ?? undefined,
           isDelivered: false,
           isRead: false,
@@ -449,6 +452,7 @@ export class SignalRTransport implements ITransport {
       mediaUrl: msg.mediaUrl ?? undefined,
       mediaBytes: msg.mediaBytes ?? undefined,
       mediaMime: msg.mediaMime ?? undefined,
+      mediaFileName: msg.mediaFileName ?? undefined,
       isDelivered: msg.isDelivered,
       isRead: msg.isRead,
       isRecalled: msg.isRecalled,

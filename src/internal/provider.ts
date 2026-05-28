@@ -143,6 +143,7 @@ export class InfinSoulChannelProvider {
       mediaUrl: upload.mediaUrl,
       mediaBytes: upload.mediaBytes,
       mediaMime: upload.mediaMime,
+      mediaFileName: upload.mediaFileName,
     });
 
     if (!result.error) {
@@ -169,6 +170,7 @@ export class InfinSoulChannelProvider {
     mediaMime: string,
     contentType: ContentType,
     caption?: string,
+    mediaFileName?: string,
   ): Promise<SendResult> {
     const result = await this.connectionManager.sendMessage({
       content: caption ?? '',
@@ -176,6 +178,7 @@ export class InfinSoulChannelProvider {
       mediaUrl,
       mediaBytes,
       mediaMime,
+      mediaFileName,
     });
 
     if (!result.error) {

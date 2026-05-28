@@ -182,6 +182,7 @@ async function outboundSendMedia(
       uploadResult.mediaMime,
       contentType,
       caption,
+      uploadResult.mediaFileName || fileName,
     );
   } catch (err) {
     logger?.error(`REST direct upload fallback failed: ${err instanceof Error ? err.message : String(err)}`);

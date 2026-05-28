@@ -24,6 +24,8 @@ export interface SendPayload {
   mediaBytes?: number;
   /** 媒体文件 MIME 类型，如 "image/jpeg" */
   mediaMime?: string;
+  /** 媒体文件原始名称，如 "报告.pdf" */
+  mediaFileName?: string;
 }
 
 /** 发送消息的返回结果 */
@@ -49,6 +51,8 @@ export interface IncomingPayload {
   mediaUrl?: string;
   mediaBytes?: number;
   mediaMime?: string;
+  /** 媒体文件原始名称（由 Server 注入） */
+  mediaFileName?: string;
   /** 是否已送达 */
   isDelivered: boolean;
   /** 是否已读 */
@@ -101,6 +105,8 @@ export interface MediaUploadResult {
   mediaBytes: number;
   /** MIME 类型 */
   mediaMime: string;
+  /** 原始文件名 */
+  mediaFileName: string;
 }
 
 /** 传输层错误 */
@@ -131,6 +137,8 @@ export interface MessageResponse {
   mediaUrl: string | null;
   mediaBytes: number | null;
   mediaMime: string | null;
+  /** 媒体文件原始名称 */
+  mediaFileName?: string | null;
   /** P7 新增：App 用户真实显示名称（Server 支持时注入） */
   senderDisplayName?: string | null;
 }

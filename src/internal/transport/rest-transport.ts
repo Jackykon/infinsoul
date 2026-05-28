@@ -26,6 +26,7 @@ interface UploadResponse {
   mediaUrl: string;
   mediaBytes: number;
   mediaMime: string;
+  mediaFileName: string;
 }
 
 export class RestTransport implements ITransport {
@@ -81,6 +82,7 @@ export class RestTransport implements ITransport {
         mediaUrl: payload.mediaUrl,
         mediaBytes: payload.mediaBytes,
         mediaMime: payload.mediaMime,
+        mediaFileName: payload.mediaFileName,
       },
     );
     return {
@@ -168,7 +170,7 @@ export class RestTransport implements ITransport {
     }
 
     const data = (await resp.json()) as UploadResponse;
-    return { mediaUrl: data.mediaUrl, mediaBytes: data.mediaBytes, mediaMime: data.mediaMime };
+    return { mediaUrl: data.mediaUrl, mediaBytes: data.mediaBytes, mediaMime: data.mediaMime, mediaFileName: data.mediaFileName };
   }
 
   onReceiveMessage(handler: (msg: IncomingPayload) => void): void {
@@ -241,6 +243,7 @@ export class RestTransport implements ITransport {
       mediaUrl: msg.mediaUrl ?? undefined,
       mediaBytes: msg.mediaBytes ?? undefined,
       mediaMime: msg.mediaMime ?? undefined,
+      mediaFileName: msg.mediaFileName ?? undefined,
       senderDisplayName: msg.senderDisplayName ?? undefined,
       isDelivered: msg.isDelivered,
       isRead: msg.isRead,
