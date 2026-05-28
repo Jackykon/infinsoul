@@ -9,8 +9,11 @@
  */
 import { createPluginRuntimeStore } from "openclaw/plugin-sdk/runtime-store";
 import { getProvider } from "./channel.js";
-import { ContentType, inferMimeType } from "./internal/types.js";
+import { ContentType, inferMimeType } from './internal/types.js';
+import { downloadMediaAsBuffer, saveToWorkspace } from './internal/media-processor.js';
 import { notifyAgentStatus } from "./status-notify.js";
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 /**
  * 更准确的 Markdown 检测函数。
  *
@@ -28,6 +31,8 @@ const deliveredMessageIds = new Set();
 /** dmScope 告警标志（仅告警一次，避免每条消息重复输出） */
 let dmScopeWarned = false;
 const MAX_RUNTIME_DEDUP_SIZE = 5000;
+/** 模块级 workspace 目录，供 handleInboundMessage 中保存媒体文件使用 */
+let _workspaceDir = '';
 function trackDeliveredMessageId(messageId) {
     if (deliveredMessageIds.size >= MAX_RUNTIME_DEDUP_SIZE) {
         // 简单清空策略：到达上限时重置，保留最近的去重窗口
@@ -210,6 +215,12 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
         // 推断媒体 MIME 类型（优先使用 Server 提供的 mediaMime，否则按 contentType 推断）
         let mediaUrl;
         let mediaType;
+        // 本地工作区文件路径 — 供 Web UI extractImages/extractTranscriptAttachments 直接读取
+        // OpenClaw 框架标准模式：同时设置单数（供 framework staging）和复数数组（供 Web UI 渲染）
+        // see: channels/turn/context.ts:162-167
+        let mediaPath;
+        let mediaPaths;
+        let mediaTypes;
         if (msg.mediaUrl) {
             mediaUrl = msg.mediaUrl;
             if (msg.mediaMime) {
@@ -224,9 +235,10 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
             else if (msg.contentType === 4) {
                 mediaType = 'audio/mpeg'; // Voice：默认 mpeg
             }
-            // P9：构造 Markdown 兜底链接并合入 bodyText
-            //   设计目标：让 "图片+文字" / "文件+文字" 复合消息在 ctx.Body 里同时呈现
-            //   两部分内容，避免任何只读 Body 不读 MediaUrl 的 AI 模型丢字段。
+            // 下载附件并保存到 workspace → 通过 MediaPaths/MediaTypes 交付 Web UI
+            // Web UI 的 extractImages() / extractTranscriptAttachments() 直接从
+            // 存储消息的 MediaPaths/MediaTypes 字段读取媒体文件，
+            // 无需依赖 Body 文本中的数据嵌入（data URL 或 MEDIA: token）。
             const userText = bodyText.trim();
             const isImage = msg.contentType === 2;
             const isVoice = msg.contentType === 4;
@@ -235,47 +247,38 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
             // 这种字符串本身不是真实的文字内容，需要识别并避免重复呈现。
             // 判定：无空格 + 含扩展名（1~10 个字母数字），如 "image.jpg" / "contract.pdf"。
             const looksLikeFileName = /^[^\s\/\\]+\.[a-zA-Z0-9]{1,10}$/.test(userText);
-            // 推导 link label：
-            //   - 图片：固定 "image"（多模态 AI 仅需识别它是图片）
-            //   - 语音：固定 "voice"
-            //   - 文件：优先用 userText（若像文件名）；否则从 mediaUrl 尾段提取真实文件名（含扩展名）
-            let linkLabel;
-            if (isImage) {
-                linkLabel = 'image';
-            }
-            else if (isVoice) {
-                linkLabel = 'voice';
-            }
-            else if (isFile && looksLikeFileName) {
-                linkLabel = userText;
-            }
-            else {
-                const urlTail = mediaUrl.split('?')[0].split('/').pop() ?? '';
-                try {
-                    linkLabel = decodeURIComponent(urlTail) || 'file';
-                }
-                catch {
-                    linkLabel = urlTail || 'file';
-                }
-            }
-            const attachmentMd = isImage
-                ? `![${linkLabel}](${mediaUrl})`
-                : `[${linkLabel}](${mediaUrl})`;
             // 是否抑制 userText：
             //   - 语音：永远抑制（content="voice:1234ms" 是内部格式）
-            //   - 文件：当 userText === linkLabel（即就是文件名本身）时抑制，避免重复
+            //   - 文件：当 userText 看起来是文件名时抑制，避免重复
             //   - 图片：当 userText 看起来是图片文件名（App 兜底）时抑制
             const suppressUserText = isVoice
-                || (isFile && userText === linkLabel)
+                || (isFile && looksLikeFileName)
                 || (isImage && looksLikeFileName);
+            try {
+                const downloaded = await downloadMediaAsBuffer(mediaUrl, account.apiKey);
+                // 保存到 workspace（框架 staging 需要绝对路径）
+                const relativePath = await saveToWorkspace(downloaded.data, downloaded.mime, _workspaceDir);
+                const absolutePath = join(_workspaceDir, relativePath);
+                // 标准 Channel 模式：同时设置单数和复数形式
+                // - 单数 MediaPath/MediaType：供 framework staging (stage-sandbox-media.ts)
+                // - 复数 MediaPaths/MediaTypes：供 Web UI (extractImages/extractTranscriptAttachments)
+                mediaPath = absolutePath;
+                mediaPaths = [absolutePath];
+                mediaTypes = [downloaded.mime];
+                // 覆盖 mediaType 为实际下载的 MIME（比 contentType 推断更准确）
+                mediaType = downloaded.mime;
+            }
+            catch (downloadErr) {
+                // 下载失败降级：不阻塞消息，mediaUrl 保留供 AI 尝试直接访问
+                logger?.warn(`Media download failed for ${mediaUrl}: ${downloadErr.message}`);
+            }
+            // Body：只保留用户真实文本，不在 Body 中嵌入 data URL 或 MEDIA: token
             if (suppressUserText || !userText) {
-                bodyText = attachmentMd;
+                bodyText = "";
             }
-            else {
-                bodyText = `${userText}\n\n${attachmentMd}`;
-            }
+            // 否则保持 bodyText = userText（用户真实输入）
         }
-        logger?.info(`InfinSoul step3-pre: bodyText="${bodyText.slice(0, 80)}", mediaUrl=${mediaUrl ?? '(none)'}, mediaType=${mediaType ?? '(none)'}`);
+        logger?.info(`InfinSoul step3-pre: bodyText="${bodyText.slice(0, 80)}", mediaUrl=${mediaUrl ?? '(none)'}, mediaType=${mediaType ?? '(none)'}, mediaPath=${mediaPath ?? '(none)'}`);
         const rawCtx = {
             Body: bodyText,
             RawBody: bodyText,
@@ -300,16 +303,15 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
             Timestamp: msg.sentAt ? new Date(msg.sentAt).getTime() : Date.now(),
             CommandAuthorized: true,
             OriginatingChannel: CHANNEL_ID,
+            // 媒体字段 — 标准 Channel 模式 (see: channels/turn/context.ts:162-167)
+            // MediaUrl：供 AI prompt 处理多模态内容
+            // MediaPath/MediaPaths + MediaType/MediaTypes：供 Web UI 渲染媒体文件
+            MediaUrl: mediaUrl,
+            MediaType: mediaType,
+            MediaPath: mediaPath,
+            MediaPaths: mediaPaths,
+            MediaTypes: mediaTypes,
         };
-        // P3：注入结构化媒体字段（图片/文件/语音）
-        // OpenClaw 框架会通过 MediaUrl + MediaType 将媒体内容传递给 AI，
-        // 使 AI 能正确处理图片识别、文件分析等多模态任务，
-        // 而不是只看到 "[用户发送了一张图片]" 这样的纯文本描述。
-        if (mediaUrl) {
-            rawCtx['MediaUrl'] = mediaUrl;
-            if (mediaType)
-                rawCtx['MediaType'] = mediaType;
-        }
         const ctxPayload = channelRuntime.reply.finalizeInboundContext(rawCtx);
         logger?.info(`InfinSoul step3: ctxPayload finalized`);
         // 步骤 4：记录入站会话
@@ -574,6 +576,17 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
  */
 export function registerInfinSoulRuntime(api) {
     api.logger.info(`InfinSoul Channel 已注册`);
+    // 解析 workspace 目录，供入站媒体文件保存使用
+    try {
+        const agentId = api.config?.session?.agentId || 'main';
+        _workspaceDir = api.runtime.agent.resolveAgentWorkspaceDir(api.config, agentId);
+        api.logger.info(`InfinSoul workspaceDir resolved: ${_workspaceDir}`);
+    }
+    catch (err) {
+        // resolveAgentWorkspaceDir 失败时使用默认路径
+        _workspaceDir = join(homedir(), '.openclaw', 'workspace');
+        api.logger.warn(`InfinSoul workspaceDir fallback to ${_workspaceDir}: ${err instanceof Error ? err.message : String(err)}`);
+    }
     // ── 出站转发 hook：将 main session 的 assistant 回复推送到 InfinSoul App ──
     //
     // 双路径设计说明（hook + deliver）：
