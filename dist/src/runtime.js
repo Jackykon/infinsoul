@@ -257,7 +257,11 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
             try {
                 const downloaded = await downloadMediaAsBuffer(mediaUrl, account.apiKey);
                 // 保存到 workspace（框架 staging 需要绝对路径）
-                const relativePath = await saveToWorkspace(downloaded.data, downloaded.mime, _workspaceDir, msg.mediaFileName ?? undefined);
+                // 文件名：优先 mediaFileName（Server 迁移后），兜底从 content 提取（App 兜底行为）
+                // 扩展名：优先 mediaMime（上传时记录的准确 MIME），兜底下载响应 Content-Type
+                const effectiveMime = msg.mediaMime ?? downloaded.mime;
+                const effectiveFileName = msg.mediaFileName ?? (looksLikeFileName ? userText : undefined);
+                const relativePath = await saveToWorkspace(downloaded.data, effectiveMime, _workspaceDir, effectiveFileName);
                 const absolutePath = join(_workspaceDir, relativePath);
                 // 标准 Channel 模式：同时设置单数和复数形式
                 // - 单数 MediaPath/MediaType：供 framework staging (stage-sandbox-media.ts)
