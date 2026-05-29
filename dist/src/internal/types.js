@@ -10,6 +10,8 @@ export var ContentType;
     ContentType[ContentType["Image"] = 2] = "Image";
     ContentType[ContentType["File"] = 3] = "File";
     ContentType[ContentType["Voice"] = 4] = "Voice";
+    /** Agent 工具调用通知（content 为 tool_name 英文标识符，App 端负责本地化展示） */
+    ContentType[ContentType["ToolCall"] = 5] = "ToolCall";
 })(ContentType || (ContentType = {}));
 /** 根据文件扩展名推断 MIME type */
 export function inferMimeType(fileName) {

@@ -79,6 +79,27 @@ function wasRecentlyDelivered(text) {
     }
     return true;
 }
+// ==================== Tool Call 摘要去重 ====================
+/** Tool Call 摘要去重缓存（与文本去重独立） */
+const recentToolCallNames = new Map();
+const TOOL_DEDUP_WINDOW_MS = 5_000;
+const MAX_TOOL_DEDUP_SIZE = 200;
+function wasToolCallRecentlySent(toolName) {
+    const ts = recentToolCallNames.get(toolName);
+    if (ts === undefined)
+        return false;
+    if (Date.now() - ts > TOOL_DEDUP_WINDOW_MS) {
+        recentToolCallNames.delete(toolName);
+        return false;
+    }
+    return true;
+}
+function markToolCallSent(toolName) {
+    if (recentToolCallNames.size >= MAX_TOOL_DEDUP_SIZE) {
+        recentToolCallNames.clear();
+    }
+    recentToolCallNames.set(toolName, Date.now());
+}
 // ==================== 大文件出站回退 ====================
 /** SignalR 大消息体安全阈值：超过此大小的文件走 REST 直传 + 引用消息路径 */
 const LARGE_FILE_THRESHOLD = 4 * 1024 * 1024; // 4 MB
@@ -638,24 +659,48 @@ export function registerInfinSoulRuntime(api) {
                 .map((block) => block.text)
                 .join('\n');
         }
-        if (!text?.trim())
-            return;
-        // P8 双向去重：先检查 deliver 是否已发送
-        if (wasRecentlyDelivered(text)) {
-            api.logger.info(`[InfinSoul] before_message_write 跳过重复内容（deliver 路径已发送）`);
-            return;
+        // ── 文本转发（现有逻辑） ──
+        if (text?.trim()) {
+            // P8 双向去重：先检查 deliver 是否已发送
+            if (wasRecentlyDelivered(text)) {
+                api.logger.info(`[InfinSoul] before_message_write 跳过重复内容（deliver 路径已发送）`);
+            }
+            else {
+                // 自标记：防止 deliver 路径在 await 期间重复发送
+                markDelivered(text);
+                // fire-and-forget：异步转发，不阻塞同步 hook
+                const p = getProvider();
+                if (p) {
+                    const contentType = looksLikeMarkdown(text) ? 1 : 0;
+                    p.sendReply(text, contentType).catch((err) => {
+                        // 静默失败，不影响主流程
+                        api.logger.warn(`[InfinSoul] before_message_write 转发失败: ${err instanceof Error ? err.message : String(err)}`);
+                    });
+                }
+            }
         }
-        // 自标记：防止 deliver 路径在 await 期间重复发送
-        markDelivered(text);
-        // fire-and-forget：异步转发，不阻塞同步 hook
-        const p = getProvider();
-        if (!p)
-            return;
-        const contentType = looksLikeMarkdown(text) ? 1 : 0;
-        p.sendReply(text, contentType).catch((err) => {
-            // 静默失败，不影响主流程
-            api.logger.warn(`[InfinSoul] before_message_write 转发失败: ${err instanceof Error ? err.message : String(err)}`);
-        });
+        // ── Tool Call 摘要转发（新增） ──
+        // 从 content 数组中提取 tool_call 块，将 tool_name 作为消息内容发送给 App。
+        // App 端根据 tool_name（英文标识符）做本地化展示。
+        if (Array.isArray(msg.content)) {
+            const toolCalls = msg.content
+                .filter((block) => block?.type === 'tool_call');
+            for (const tc of toolCalls) {
+                const toolName = tc?.tool_name || tc?.name;
+                if (!toolName || typeof toolName !== 'string')
+                    continue;
+                // 去重：同一 tool_name 在 5 秒内不重复发送
+                if (wasToolCallRecentlySent(toolName))
+                    continue;
+                markToolCallSent(toolName);
+                const tp = getProvider();
+                if (tp) {
+                    tp.sendReply(toolName, ContentType.ToolCall).catch((err) => {
+                        api.logger.warn(`[InfinSoul] tool_call 摘要转发失败 (${toolName}): ${err instanceof Error ? err.message : String(err)}`);
+                    });
+                }
+            }
+        }
     });
 }
 //# sourceMappingURL=runtime.js.map

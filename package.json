@@ -1,6 +1,6 @@
 {
   "name": "@infinsoul/openclaw-channel",
-  "version": "4.2.5-beta",
+  "version": "4.2.6-beta",
   "description": "InfinSoul Channel Plugin for OpenClaw - 将 InfinSoul 手机 App 接入 OpenClaw AI 助手",
   "type": "module",
   "main": "./dist/index.js",

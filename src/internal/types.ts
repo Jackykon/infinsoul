@@ -10,6 +10,8 @@ export enum ContentType {
   Image    = 2,
   File     = 3,
   Voice    = 4,
+  /** Agent 工具调用通知（content 为 tool_name 英文标识符，App 端负责本地化展示） */
+  ToolCall = 5,
 }
 
 /** 发送消息的负载 */
