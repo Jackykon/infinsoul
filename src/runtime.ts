@@ -632,6 +632,90 @@ export async function handleInboundMessage(
             return;
           }
 
+          // ── 文本中的文件链接检测（代理工具生成的文本回复） ──
+          // 当 deliver 回调收到不含 mediaUrl 的文本回复时，检测其中是否包含
+          // Markdown 文件链接 [文件名](路径或URL)。若匹配到本地文件路径或远程
+          // 下载链接，则下载/读取文件，以 ContentType=File 发送到 App。
+          const fileLinkText = reply.text ?? reply.body;
+          if (fileLinkText?.trim()) {
+            // 匹配 Markdown 文件链接格式: [任意非空文件名](任意非空路径/URL)
+            const mdLinkRe = /\[([^\]]+?)\]\((\S+?)\)/;
+            const linkMatch = mdLinkRe.exec(fileLinkText);
+            if (linkMatch) {
+              const linkFileName = linkMatch[1];
+              let linkTarget = linkMatch[2];
+
+              logger?.info(`InfinSoul deliver: detected file link in text: [${linkFileName}](${linkTarget})`);
+
+              // 将链接之外的文本作为 caption
+              let caption = fileLinkText.replace(mdLinkRe, '').trim();
+              if (!caption || caption === linkFileName) caption = linkFileName;
+
+              try {
+                let fileData: Uint8Array;
+                const isLocalPath = linkTarget.startsWith('/') || linkTarget.startsWith('./');
+
+                if (isLocalPath) {
+                  // 本地文件：直接读取
+                  // @ts-ignore - Node.js module available at runtime
+                  const fs = await import('node:fs/promises');
+                  const buf: Uint8Array = await fs.readFile(linkTarget);
+                  fileData = new Uint8Array(buf);
+                  logger?.info(`InfinSoul deliver: read local file from text link (${fileData.length} bytes)`);
+                } else {
+                  // 远程 URL：fetch 下载
+                  const resp = await fetch(linkTarget);
+                  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                  const ab = await resp.arrayBuffer();
+                  fileData = new Uint8Array(ab);
+                  logger?.info(`InfinSoul deliver: fetched file from text link (${fileData.length} bytes)`);
+                }
+
+                const ext = linkFileName.split('.').pop()?.toLowerCase() ?? '';
+                const ct: ContentType = (['jpg','jpeg','png','gif','webp','bmp','svg'].includes(ext)) ? ContentType.Image
+                    : (['mp3','wav','m4a','ogg','aac','flac'].includes(ext)) ? ContentType.Voice
+                    : ContentType.File;
+
+                // P8 去重：用 caption 标记已发送
+                if (caption && wasRecentlyDelivered(caption)) {
+                  logger?.info(`deliver text-link文件跳过重复（hook 已发送）`);
+                  return;
+                }
+                if (caption) markDelivered(caption);
+
+                const sendResult = await outboundSendMedia(fileData, linkFileName, ct, caption, account, logger);
+                if (sendResult.error) {
+                  logger?.error(`InfinSoul deliver: text-link file send failed — ${sendResult.error}`);
+                  // 降级：回退到原文本
+                  const fallbackText = fileLinkText;
+                  if (!wasRecentlyDelivered(fallbackText)) {
+                    markDelivered(fallbackText);
+                    await p.sendReply(fallbackText, ContentType.Markdown);
+                  }
+                }
+              } catch (err) {
+                logger?.error(`InfinSoul deliver: text-link file process failed — ${err instanceof Error ? err.message : String(err)}`);
+                // 降级：回退到原文本
+                if (!wasRecentlyDelivered(fileLinkText)) {
+                  markDelivered(fileLinkText);
+                  await p.sendReply(fileLinkText, ContentType.Markdown);
+                }
+              }
+
+              // 发送 "处理完成" 通知
+              notifyAgentStatus(
+                account.serverUrl,
+                account.apiKey,
+                account.agentId,
+                { status: "processing_completed", conversationId, runId, timestamp: Date.now() },
+                logger,
+              ).catch((e) => {
+                logger?.warn?.(`Agent status notify outer catch: ${e instanceof Error ? e.message : String(e)}`);
+              });
+              return;
+            }
+          }
+
           const text = reply.text ?? reply.body;
           if (!text) {
             logger?.warn(`InfinSoul deliver: no text in payload`);
