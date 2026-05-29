@@ -684,7 +684,7 @@ export function registerInfinSoulRuntime(api) {
         // App 端根据 tool_name（英文标识符）做本地化展示。
         if (Array.isArray(msg.content)) {
             const toolCalls = msg.content
-                .filter((block) => block?.type === 'tool_call');
+                .filter((block) => block?.type === 'tool_call' || block?.type === 'tool_use');
             for (const tc of toolCalls) {
                 const toolName = tc?.tool_name || tc?.name;
                 if (!toolName || typeof toolName !== 'string')

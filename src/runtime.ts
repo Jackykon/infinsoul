@@ -820,7 +820,7 @@ export function registerInfinSoulRuntime(api: OpenClawPluginApi): void {
     // App 端根据 tool_name（英文标识符）做本地化展示。
     if (Array.isArray(msg.content)) {
       const toolCalls: Array<{ tool_name?: string; name?: string }> = msg.content
-        .filter((block: any) => block?.type === 'tool_call');
+        .filter((block: any) => block?.type === 'tool_call' || block?.type === 'tool_use');
 
       for (const tc of toolCalls) {
         const toolName = tc?.tool_name || tc?.name;
