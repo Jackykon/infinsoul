@@ -108,7 +108,7 @@ export class RestTransport {
             throw err;
         }
         const data = (await resp.json());
-        return { mediaUrl: data.mediaUrl, mediaBytes: data.mediaBytes, mediaMime: data.mediaMime, mediaFileName: data.mediaFileName };
+        return { mediaUrl: data.mediaUrl, mediaBytes: data.mediaBytes, mediaMime: data.mediaMime, mediaFileName: fileName };
     }
     onReceiveMessage(handler) {
         this.receiveHandlers.push(handler);

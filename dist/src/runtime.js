@@ -110,6 +110,11 @@ const LARGE_FILE_THRESHOLD = 4 * 1024 * 1024; // 4 MB
  * - 大文件（> 4 MB）：REST 直传上传 + sendMediaByReference（仅发轻量元数据消息），
  *   避免大消息体触发 SignalR ~6 MB 单条消息上限
  */
+/** 剥离 OpenClaw workspace 的 ---UUID 后缀，还原原始文件名 */
+function stripWorkspaceUUID(fileName) {
+    // 匹配: name---xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx.ext
+    return fileName.replace(/---[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?=\.[^.]+$)/i, '');
+}
 async function outboundSendMedia(file, fileName, contentType, caption, account, logger) {
     const p = getProvider();
     if (!p) {
@@ -141,7 +146,7 @@ async function outboundSendMedia(file, fileName, contentType, caption, account, 
         const uploadResult = (await resp.json());
         logger?.info(`REST direct upload succeeded: mediaUrl=${uploadResult.mediaUrl}, size=${uploadResult.mediaBytes} bytes`);
         // 通过轻量 SignalR 消息发送媒体引用（不含文件体）
-        return p.sendMediaByReference(uploadResult.mediaUrl, uploadResult.mediaBytes, uploadResult.mediaMime, contentType, caption, uploadResult.mediaFileName || fileName);
+        return p.sendMediaByReference(uploadResult.mediaUrl, uploadResult.mediaBytes, uploadResult.mediaMime, contentType, caption, fileName);
     }
     catch (err) {
         logger?.error(`REST direct upload fallback failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -397,7 +402,7 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
                         const contentType = (['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'].includes(ext)) ? ContentType.Image
                             : (['mp3', 'wav', 'm4a', 'ogg', 'aac', 'flac'].includes(ext)) ? ContentType.Voice
                                 : mediaData.contentType;
-                        const result = await outboundSendMedia(mediaData.file, mediaData.fileName, contentType, mediaData.caption, account, logger);
+                        const result = await outboundSendMedia(mediaData.file, stripWorkspaceUUID(mediaData.fileName), contentType, mediaData.caption, account, logger);
                         if (result.error) {
                             logger?.error(`InfinSoul 媒体消息发送失败: ${result.error}`);
                         }
@@ -438,7 +443,7 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
                                 const fs = await import('node:fs/promises');
                                 const buf = await fs.readFile(mediaUrl);
                                 fileData = new Uint8Array(buf);
-                                fileName = mediaUrl.split('/').pop() || 'media';
+                                fileName = stripWorkspaceUUID(mediaUrl.split('/').pop() || 'media');
                                 logger?.info(`InfinSoul deliver: read local file (${fileData.length} bytes)`);
                             }
                             else {
@@ -455,7 +460,7 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
                                 // 从 URL 推断文件名
                                 try {
                                     const urlPath = new URL(mediaUrl).pathname;
-                                    fileName = decodeURIComponent(urlPath.split('/').pop() || 'media');
+                                    fileName = stripWorkspaceUUID(decodeURIComponent(urlPath.split('/').pop() || 'media'));
                                     if (!fileName || fileName === '/')
                                         fileName = 'media';
                                 }
@@ -561,7 +566,7 @@ export async function handleInboundMessage(msg, account, cfg, channelRuntime, lo
                                 }
                                 if (caption)
                                     markDelivered(caption);
-                                const sendResult = await outboundSendMedia(fileData, linkFileName, ct, caption, account, logger);
+                                const sendResult = await outboundSendMedia(fileData, stripWorkspaceUUID(linkFileName), ct, caption, account, logger);
                                 if (sendResult.error) {
                                     logger?.error(`InfinSoul deliver: text-link file send failed — ${sendResult.error}`);
                                     // 降级：回退到原文本

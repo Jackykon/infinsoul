@@ -267,7 +267,8 @@ export class SignalRTransport {
             if (!response.ok) {
                 throw new Error(`HTTP ${response.status}: ${response.statusText}`);
             }
-            return (await response.json());
+            const data = (await response.json());
+            return { mediaUrl: data.mediaUrl, mediaBytes: data.mediaBytes, mediaMime: data.mediaMime, mediaFileName: fileName };
         }
         catch (err) {
             this.notifyError('upload', err);

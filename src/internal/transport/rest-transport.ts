@@ -170,7 +170,7 @@ export class RestTransport implements ITransport {
     }
 
     const data = (await resp.json()) as UploadResponse;
-    return { mediaUrl: data.mediaUrl, mediaBytes: data.mediaBytes, mediaMime: data.mediaMime, mediaFileName: data.mediaFileName };
+    return { mediaUrl: data.mediaUrl, mediaBytes: data.mediaBytes, mediaMime: data.mediaMime, mediaFileName: fileName };
   }
 
   onReceiveMessage(handler: (msg: IncomingPayload) => void): void {

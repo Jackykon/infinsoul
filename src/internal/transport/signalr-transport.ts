@@ -317,7 +317,8 @@ export class SignalRTransport implements ITransport {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
 
-      return (await response.json()) as MediaUploadResult;
+      const data = (await response.json()) as MediaUploadResult;
+      return { mediaUrl: data.mediaUrl, mediaBytes: data.mediaBytes, mediaMime: data.mediaMime, mediaFileName: fileName };
     } catch (err) {
       this.notifyError('upload', err);
       throw err;

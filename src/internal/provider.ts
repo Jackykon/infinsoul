@@ -143,7 +143,7 @@ export class InfinSoulChannelProvider {
       mediaUrl: upload.mediaUrl,
       mediaBytes: upload.mediaBytes,
       mediaMime: upload.mediaMime,
-      mediaFileName: upload.mediaFileName,
+      mediaFileName: fileName,
     });
 
     if (!result.error) {
