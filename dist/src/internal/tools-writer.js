@@ -14,13 +14,13 @@ import { homedir } from 'node:os';
 /** TOOLS.md 中 InfinSoul 段落的标识标题 */
 const INFINSOUL_TOOLS_HEADER = '## InfinSoul Channel Plugin';
 /** 当前 TOOLS.md 模板版本号。模板内容变更时必须递增，以触发升级覆盖。 */
-const TOOLS_TEMPLATE_VERSION = 1;
+const TOOLS_TEMPLATE_VERSION = 2;
 /** 嵌入 TOOLS.md 段末尾的版本标记，用于升级检测 */
 const TOOLS_VERSION_MARKER = `<!-- INFINSOUL_TOOLS_VERSION:${TOOLS_TEMPLATE_VERSION} -->`;
 /** 匹配 InfinSoul 段落的正则（从标题行到版本标记结束），用于删除旧段 */
 const INFINSOUL_SECTION_RE = /\n*---\n+## InfinSoul Channel Plugin[\s\S]*?<!-- INFINSOUL_TOOLS_VERSION:\d+ -->/;
 /** 匹配无版本标记的旧格式 InfinSoul 段落（向前兼容） */
-const INFINSOUL_OLD_SECTION_RE = /\n*---\n+## InfinSoul Channel Plugin[\\s\\S]*?(?=\n---\n\n## |\n*$)/;
+const INFINSOUL_OLD_SECTION_RE = new RegExp('\\n*---\\n+## InfinSoul Channel Plugin[\\s\\S]*?(?=\\n---\\n\\n## |\\n*$)');
 /**
  * 确保 InfinSoul 工具说明在 TOOLS.md 中存在且为最新版本。
  *
@@ -113,7 +113,7 @@ function buildToolsSection(serverUrl) {
 - 不要尝试自行调用 upload API — 插件内部已处理认证和上传
 - 支持的格式：图片（png/jpg/gif/webp）、文档（pdf/docx/xlsx/pptx/md/txt）、压缩包（zip）、音频（mp3/wav/ogg）
 - **单条文本回复请控制在 30KB 以内**（约 1 万汉字 / 3 万 ASCII 字符）。实时通道（SignalR）单消息上限 32KB，超长内容请先写入文件，再通过上面的 Markdown 文件链接方式发送，插件会自动改走 REST 上传通道
-- **大文件（> 5MB）请使用 Markdown 链接格式** \`[文件名](绝对路径)\` 发送，**不要使用 \`MEDIA:\` 前缀**。\`MEDIA:\` 前缀会经过 OpenClaw 沙箱暂存管线，非图片文件受 5MB 限制会被拦截。Markdown 链接由插件直接读取文件并走 REST 上传，支持最高 50MB
+- **发送文件一律使用 \`[文件名](绝对路径)\` Markdown 链接，严禁使用 \`MEDIA:\` 前缀**。\`MEDIA:\` 前缀会经过 OpenClaw 沙箱暂存管线，任何非图片文件超过 5MB 都会被拦截且无提示。Markdown 链接由插件直接读取文件并走 REST 上传，支持最高 50MB，大小文件通用
 
 ${TOOLS_VERSION_MARKER}
 `;
