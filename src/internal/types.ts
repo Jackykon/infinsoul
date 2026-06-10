@@ -151,6 +151,16 @@ export interface MessagesPageResponse {
   hasMore: boolean;
 }
 
+/** Agent Profile 更新请求体 */
+export interface AgentProfileUpdate {
+  /** Agent 显示名称 */
+  name?: string;
+  /** 头像 URL（向后兼容，服务端优先使用 avatarBase64） */
+  avatarUrl?: string | null;
+  /** 头像 Base64 编码（纯 base64 字符串或含 data:image 前缀均可） */
+  avatarBase64?: string;
+}
+
 /** 根据文件扩展名推断 MIME type */
 export function inferMimeType(fileName: string): string {
   const ext = fileName.split('.').pop()?.toLowerCase() ?? '';

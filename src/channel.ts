@@ -19,7 +19,10 @@ import type {
   IncomingPayload,
   SendResult,
   ContentType,
+  AgentProfileUpdate,
 } from "./internal/types.js";
+import { readFileSync } from "node:fs";
+import { extname } from "node:path";
 
 const DEFAULT_SERVER_URL = "https://dev.infinsoul.com";
 
@@ -187,6 +190,99 @@ function inferContentType(mimeType?: string, fileName?: string): number {
   return 3;
 }
 
+// ==================== 头像 Base64 转换 ====================
+
+/** avatarBase64 最大允许大小：500 KB */
+const AVATAR_BASE64_MAX_BYTES = 500 * 1024;
+
+/**
+ * 将 avatar 配置值转为 base64 字符串。
+ *
+ * 支持三种输入：
+ * - HTTP/HTTPS URL → fetch 下载 → base64
+ * - 本地文件路径（不以 http 开头）→ readFileSync → base64
+ * - 已有 base64（data:image 前缀或纯 base64）→ 直接使用
+ *
+ * @returns base64 字符串（含 data:image 前缀），或 null 表示跳过
+ */
+async function avatarToBase64(
+  avatarValue: string,
+  log: { info?: (msg: string) => void; warn?: (msg: string) => void },
+): Promise<string | null> {
+  // 情况3：已经是 data:image 前缀的 base64 — 直接使用
+  if (avatarValue.startsWith('data:image')) {
+    // 校验大小（base64 编码后约占原始 4/3）
+    const rawBase64 = avatarValue.split(',')[1] ?? '';
+    const estimatedBytes = Math.ceil(rawBase64.length * 0.75);
+    if (estimatedBytes > AVATAR_BASE64_MAX_BYTES) {
+      log.warn?.(`InfinSoul avatar: data:image base64 exceeds 500KB limit (${estimatedBytes} bytes), skipping`);
+      return null;
+    }
+    return avatarValue;
+  }
+
+  // 情况3b：纯 base64 字符串（不含前缀，且通过简单正则校验）
+  // 纯 base64 特征：长度 >= 16，只含 A-Z a-z 0-9 + / =，且填充合法
+  const isPureBase64 = avatarValue.length >= 16 && /^[A-Za-z0-9+/]+=*$/.test(avatarValue);
+  if (isPureBase64) {
+    const estimatedBytes = Math.ceil(avatarValue.length * 0.75);
+    if (estimatedBytes > AVATAR_BASE64_MAX_BYTES) {
+      log.warn?.(`InfinSoul avatar: pure base64 exceeds 500KB limit (${estimatedBytes} bytes), skipping`);
+      return null;
+    }
+    // 无法确定 MIME 类型，默认 image/png 并添加 data URL 前缀
+    return `data:image/png;base64,${avatarValue}`;
+  }
+
+  // 情况1：HTTP/HTTPS URL → fetch 下载
+  if (/^https?:\/\//i.test(avatarValue)) {
+    try {
+      const resp = await fetch(avatarValue);
+      if (!resp.ok) {
+        log.warn?.(`InfinSoul avatar: failed to download from URL (HTTP ${resp.status}), skipping`);
+        return null;
+      }
+      const contentType = resp.headers.get('content-type') || 'image/png';
+      const arrayBuffer = await resp.arrayBuffer();
+      const uint8 = new Uint8Array(arrayBuffer);
+      if (uint8.byteLength > AVATAR_BASE64_MAX_BYTES) {
+        log.warn?.(`InfinSoul avatar: downloaded image exceeds 500KB limit (${uint8.byteLength} bytes), skipping`);
+        return null;
+      }
+      const base64 = Buffer.from(uint8).toString('base64');
+      return `data:${contentType};base64,${base64}`;
+    } catch (err) {
+      log.warn?.(`InfinSoul avatar: failed to download from URL: ${err instanceof Error ? err.message : String(err)}, skipping`);
+      return null;
+    }
+  }
+
+  // 情况2：本地文件路径 → readFileSync
+  try {
+    const fileBuffer = readFileSync(avatarValue);
+    if (fileBuffer.byteLength > AVATAR_BASE64_MAX_BYTES) {
+      log.warn?.(`InfinSoul avatar: local file exceeds 500KB limit (${fileBuffer.byteLength} bytes), skipping`);
+      return null;
+    }
+    const ext = extname(avatarValue).toLowerCase();
+    const mimeMap: Record<string, string> = {
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.gif': 'image/gif',
+      '.webp': 'image/webp',
+      '.bmp': 'image/bmp',
+      '.svg': 'image/svg+xml',
+    };
+    const mime = mimeMap[ext] || 'image/png';
+    const base64 = fileBuffer.toString('base64');
+    return `data:${mime};base64,${base64}`;
+  } catch (err) {
+    log.warn?.(`InfinSoul avatar: failed to read local file "${avatarValue}": ${err instanceof Error ? err.message : String(err)}, skipping`);
+    return null;
+  }
+}
+
 // ==================== Channel Plugin 定义 ====================
 
 export const infinsoulPlugin = createChatChannelPlugin<InfinSoulResolvedAccount>({
@@ -260,7 +356,7 @@ export const infinsoulPlugin = createChatChannelPlugin<InfinSoulResolvedAccount>
 
             // 其次尝试 resolveAgentIdentity 获取名称和头像
             let displayName: string | undefined = configAgentName;
-            let profileAvatarUrl: string | null = null;
+            let profileAvatarSource: string | null = null;
 
             if (!displayName) {
               const runtime = getInfinSoulRuntime();
@@ -270,19 +366,36 @@ export const infinsoulPlugin = createChatChannelPlugin<InfinSoulResolvedAccount>
                 if (identity?.name) {
                   const emoji = identity.emoji || '';
                   displayName = emoji && !identity.avatar ? `${emoji} ${identity.name}` : identity.name;
-                  profileAvatarUrl = identity.avatar || null;
+                  profileAvatarSource = identity.avatar || null;
                 }
               }
             }
 
-            // 同时从 cfg.ui.assistant.avatar 获取头像（OpenClaw UI 配置的头像 URL）
-            if (!profileAvatarUrl) {
-              profileAvatarUrl = (ctx.cfg?.ui?.assistant?.avatar as string | undefined) || null;
+            // 从 cfg.ui.assistant.avatar 获取头像配置（OpenClaw UI 配置的头像）
+            if (!profileAvatarSource) {
+              profileAvatarSource = (ctx.cfg?.ui?.assistant?.avatar as string | undefined) || null;
             }
 
             if (displayName) {
               const profileUrl = `${account.serverUrl}/api/agents/${account.agentId}/profile`;
-              ctx.log?.info(`InfinSoul overriding agent profile: name="${displayName}"${profileAvatarUrl ? ` avatar="${profileAvatarUrl}"` : ''}`);
+
+              // 将头像转为 base64（支持 URL / 本地文件 / 已有 base64）
+              let avatarBase64: string | undefined;
+              if (profileAvatarSource) {
+                const b64 = await avatarToBase64(profileAvatarSource, {
+                  info: (msg: string) => ctx.log?.info(msg),
+                  warn: (msg: string) => ctx.log?.warn(msg),
+                });
+                avatarBase64 = b64 ?? undefined;
+              }
+
+              ctx.log?.info(`InfinSoul overriding agent profile: name="${displayName}"${avatarBase64 ? ' avatarBase64=<present>' : profileAvatarSource ? ` avatarSource="${profileAvatarSource}" (conversion skipped)` : ''}`);
+
+              const profileBody: AgentProfileUpdate = {
+                name: displayName,
+                avatarUrl: profileAvatarSource, // 向后兼容
+                avatarBase64,
+              };
 
               const resp = await fetch(profileUrl, {
                 method: 'PUT',
@@ -290,10 +403,7 @@ export const infinsoulPlugin = createChatChannelPlugin<InfinSoulResolvedAccount>
                   'Content-Type': 'application/json',
                   'X-Api-Key': account.apiKey,
                 },
-                body: JSON.stringify({
-                  name: displayName,
-                  avatarUrl: profileAvatarUrl,
-                }),
+                body: JSON.stringify(profileBody),
               });
 
               if (resp.ok) {
