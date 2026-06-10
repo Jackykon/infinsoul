@@ -185,6 +185,63 @@ export const infinsoulPlugin = createChatChannelPlugin({
                         ctx.log?.info(`InfinSoul channelRuntime.routing keys: ${Object.keys(ctx.channelRuntime.routing).join(', ')}`);
                     }
                 }
+                // Profile 同步函数：将 Agent 名称和头像同步到 InfinSoul Server
+                // 首次连接时调用，后续重连时也会重新同步（确保头像更新后 App 端能获取最新信息）
+                let profileSynced = false;
+                async function syncAgentProfile() {
+                    try {
+                        // 优先从 channel 配置读取 agentName（install.sh/pairing 时保存的）
+                        const channelCfg = ctx.cfg?.channels?.["infinsoul"];
+                        const configAgentName = channelCfg?.agentName;
+                        // 其次尝试 resolveAgentIdentity 获取名称和头像
+                        let displayName = configAgentName;
+                        let profileAvatarUrl = null;
+                        if (!displayName) {
+                            const runtime = getInfinSoulRuntime();
+                            if (runtime?.agent?.resolveAgentIdentity) {
+                                const openClawAgentId = ctx.agentId || "main";
+                                const identity = runtime.agent.resolveAgentIdentity(ctx.cfg, openClawAgentId);
+                                if (identity?.name) {
+                                    const emoji = identity.emoji || '';
+                                    displayName = emoji && !identity.avatar ? `${emoji} ${identity.name}` : identity.name;
+                                    profileAvatarUrl = identity.avatar || null;
+                                }
+                            }
+                        }
+                        // 同时从 cfg.ui.assistant.avatar 获取头像（OpenClaw UI 配置的头像 URL）
+                        if (!profileAvatarUrl) {
+                            profileAvatarUrl = ctx.cfg?.ui?.assistant?.avatar || null;
+                        }
+                        if (displayName) {
+                            const profileUrl = `${account.serverUrl}/api/agents/${account.agentId}/profile`;
+                            ctx.log?.info(`InfinSoul overriding agent profile: name="${displayName}"${profileAvatarUrl ? ` avatar="${profileAvatarUrl}"` : ''}`);
+                            const resp = await fetch(profileUrl, {
+                                method: 'PUT',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    'X-Api-Key': account.apiKey,
+                                },
+                                body: JSON.stringify({
+                                    name: displayName,
+                                    avatarUrl: profileAvatarUrl,
+                                }),
+                            });
+                            if (resp.ok) {
+                                ctx.log?.info(`InfinSoul agent profile override succeeded`);
+                            }
+                            else {
+                                const body = await resp.text().catch(() => '');
+                                ctx.log?.warn(`InfinSoul agent profile override failed: HTTP ${resp.status} ${body}`);
+                            }
+                        }
+                        else {
+                            ctx.log?.warn(`InfinSoul profile override: no agentName in config and resolveAgentIdentity returned empty, skipping`);
+                        }
+                    }
+                    catch (profileErr) {
+                        ctx.log?.warn(`InfinSoul agent profile override error: ${profileErr instanceof Error ? profileErr.message : String(profileErr)}`);
+                    }
+                }
                 await startProvider(account, {
                     onMessage: async (msg) => {
                         // 关键：每次消息到达时动态访问 ctx.channelRuntime，而非使用 startAccount 时的快照
@@ -206,61 +263,20 @@ export const infinsoulPlugin = createChatChannelPlugin({
                                 connected,
                             });
                         }
+                        // 重连时重新同步 Agent Profile（头像、名称），确保 App 端展示最新信息
+                        if (connected && profileSynced) {
+                            syncAgentProfile().catch((err) => {
+                                ctx.log?.warn(`InfinSoul profile re-sync on reconnect failed: ${err instanceof Error ? err.message : String(err)}`);
+                            });
+                        }
                     },
                     onError: (err) => {
                         ctx.log?.error(`InfinSoul 错误: [${err.type}] ${err.message}`);
                     },
                 });
-                // 覆盖 Gateway 自动注册的代理名称和图标
-                // Gateway 使用模型名称（如 "DeepSeek Chat"）而非 Agent 身份名称
-                try {
-                    // 优先从 channel 配置读取 agentName（install.sh/pairing 时保存的）
-                    const channelCfg = ctx.cfg?.channels?.["infinsoul"];
-                    const configAgentName = channelCfg?.agentName;
-                    // 其次尝试 resolveAgentIdentity
-                    let displayName = configAgentName;
-                    let profileAvatarUrl = null;
-                    if (!displayName) {
-                        const runtime = getInfinSoulRuntime();
-                        if (runtime?.agent?.resolveAgentIdentity) {
-                            const openClawAgentId = ctx.agentId || "main";
-                            const identity = runtime.agent.resolveAgentIdentity(ctx.cfg, openClawAgentId);
-                            if (identity?.name) {
-                                const emoji = identity.emoji || '';
-                                displayName = emoji && !identity.avatar ? `${emoji} ${identity.name}` : identity.name;
-                                profileAvatarUrl = identity.avatar || null;
-                            }
-                        }
-                    }
-                    if (displayName) {
-                        const profileUrl = `${account.serverUrl}/api/agents/${account.agentId}/profile`;
-                        ctx.log?.info(`InfinSoul overriding agent profile: name="${displayName}"`);
-                        const resp = await fetch(profileUrl, {
-                            method: 'PUT',
-                            headers: {
-                                'Content-Type': 'application/json',
-                                'X-Api-Key': account.apiKey,
-                            },
-                            body: JSON.stringify({
-                                name: displayName,
-                                avatarUrl: profileAvatarUrl,
-                            }),
-                        });
-                        if (resp.ok) {
-                            ctx.log?.info(`InfinSoul agent profile override succeeded`);
-                        }
-                        else {
-                            const body = await resp.text().catch(() => '');
-                            ctx.log?.warn(`InfinSoul agent profile override failed: HTTP ${resp.status} ${body}`);
-                        }
-                    }
-                    else {
-                        ctx.log?.warn(`InfinSoul profile override: no agentName in config and resolveAgentIdentity returned empty, skipping`);
-                    }
-                }
-                catch (profileErr) {
-                    ctx.log?.warn(`InfinSoul agent profile override error: ${profileErr instanceof Error ? profileErr.message : String(profileErr)}`);
-                }
+                // 首次连接后同步 Agent Profile（名称 + 头像）到 Server
+                await syncAgentProfile();
+                profileSynced = true;
                 // 通知 gateway：账号已启动并运行
                 if (typeof ctx.setStatus === 'function') {
                     ctx.setStatus({ accountId, running: true, connected: true });
