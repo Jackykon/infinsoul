@@ -24,6 +24,12 @@
     "build": "tsc"
   },
   "openclaw": {
+    "compat": {
+      "pluginApi": ">=2026.0.0"
+    },
+    "build": {
+      "openclawVersion": ">=2026.0.0"
+    },
     "extensions": ["./index.ts"],
     "setupEntry": "./setup-entry.ts",
     "channel": {

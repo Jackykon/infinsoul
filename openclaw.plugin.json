@@ -1,5 +1,7 @@
 {
   "id": "infinsoul",
+  "icon": "https://www.infinsoul.com/favicon.ico",
+  "tags": ["agent", "ai", "infinsoul", "backend"],
   "kind": "channel",
   "activation": {
     "onStartup": true

@@ -1,5 +1,7 @@
 # @infinsoul/openclaw-channel
 
+> **版本**: 4.3.1-beta | **OpenClaw 最低适配**: >=2026.6.0
+
 InfinSoul AI Agent 的 OpenClaw Channel Plugin 适配器。通过本插件，可将 InfinSoul 手机 App 接入 OpenClaw 消息通道，实现 OpenClaw AI 与用户手机之间的双向消息收发（文本、Markdown、图片、文件、语音）。
 
 ## 文件结构
@@ -56,19 +58,52 @@ InfinSoul AI Agent 的 OpenClaw Channel Plugin 适配器。通过本插件，可
   - `channelConfigs.infinsoul.schema`: 配置 JSON Schema
   - `channelConfigs.infinsoul.uiHints`: 配置 UI 提示
 
+## 前置条件
+
+### 安装 InfinSoul Android 客户端
+
+插件需要配合 InfinSoul 手机 App 使用。请先在 Android 手机上安装客户端：
+
+1. 访问 **[www.infinsoul.com](https://www.infinsoul.com)** 下载 APK
+2. 安装到 Android 手机，注册账号并登录
+3. 也可扫描官网首页二维码直接下载
+
+> iOS 客户端正在开发中，敬请期待。Windows 桌面端也可在官网下载。
+
+---
+
 ## 安装
+
+### 方式一：AI 代理自动安装（推荐，零命令行）
+
+不会命令行？让 AI 帮你搞定一切。复制下面这句话，发给你的 AI 代理（OpenClaw / Codex / Claude Code 均可）：
+
+> 请打开 https://www.infinsoul.com/agent/install-guide.md 这个网址，按照里面的步骤，帮我把 InfinSoul 通道插件装到我的 OpenClaw 上。
+
+AI 代理将自动完成下载、安装、配置全流程，最后告诉你一个 **6 位配对码**。你只需在手机 App 输入这 6 位数即可完成绑定。
+
+> 🛡 **安全可控**：代理操作前会弹出审批窗口，你点同意才执行，全程透明。
+
+### 方式二：ClawHub 一键安装
+
+```bash
+openclaw plugins install clawhub:infinsoul
+```
+
+在 ClawHub 市场搜索 `infinsoul` 即可找到本插件。
+
+### 方式三：官网手动下载
+
+访问 **[www.infinsoul.com](https://www.infinsoul.com)** → 下载插件卡片 → 获取最新版 `.tgz`。
+
+### 方式四：本地 tgz 安装
 
 > 自 v2.1.0-beta 起，Provider 逻辑已内联到 `src/internal/`，不再依赖外部 `@infinsoul/channel` 包。
 
-1. 安装本插件：
-   ```bash
-   npm install ./infinsoul-openclaw-channel-4.2.0-beta.tgz
-   ```
-
-2. 在 OpenClaw 中安装插件：
-   ```bash
-   openclaw plugins install @infinsoul/openclaw-channel
-   ```
+```bash
+npm install ./infinsoul-openclaw-channel-4.3.1-beta.tgz
+openclaw plugins install @infinsoul/openclaw-channel
+```
 
 ## 配置
 
@@ -111,6 +146,16 @@ InfinSoul AI Agent 的 OpenClaw Channel Plugin 适配器。通过本插件，可
 
 - **入站**：InfinSoul App → 服务端 → `InfinSoulChannelProvider.onMessage` → `api.runtime.channel.recordAndDispatch` → OpenClaw → AI 处理
 - **出站**：AI 生成回复 → `outbound.sendText` / `outbound.sendMedia` → `provider.sendReply` / `provider.sendMedia` → InfinSoul 服务端 → App
+
+## 功能截图
+
+| 主会话同步 | 移动端 Agent 列表 |
+|:---:|:---:|
+| ![主会话同步](images/main-session-sync.png) | ![移动端 Agent 列表](images/mobile-agent-list.png) |
+
+| 配对界面 | Windows Agent 列表 |
+|:---:|:---:|
+| ![配对界面](images/pairing-screen.png) | ![Windows Agent 列表](images/windows-agent-list.png) |
 
 ## 与旧版的差异
 
