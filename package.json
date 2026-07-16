@@ -16,7 +16,9 @@
   "files": [
     "dist",
     "openclaw.plugin.json",
-    "README.md"
+    "README.md",
+    "LICENSE",
+    "images"
   ],
   "scripts": {
     "build": "tsc"
